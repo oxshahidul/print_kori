@@ -1,0 +1,10 @@
+# Keep local (Windows) and live (Linux server) checkouts identical.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.wasm binary
+*.tflite binary
+*.woff2 binary
+*.ico binary
+*.pdf binary

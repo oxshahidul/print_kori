@@ -1,0 +1,769 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Hind Siliguri", "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-paper: #f4faf7;
+  --color-ink: #0c2729;
+  --color-brand: #0e7c6b;
+  --color-brand-dark: #0a5f53;
+  --color-coral: #ff6b4a;
+  --color-cmyk-c: #22b8e6;
+  --color-cmyk-m: #e93aa8;
+  --color-cmyk-y: #ffc81f;
+  --shadow-hard: 0 18px 40px -18px rgba(13, 84, 73, 0.35);
+  --shadow-hard-sm: 0 10px 24px -12px rgba(13, 84, 73, 0.35);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    @apply bg-blue-600 text-white;
+  }
+
+  :where(a, button, [role="button"], summary):focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #3b82f6;
+  }
+
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_14px_36px_-22px_rgba(30,64,175,0.22)];
+  }
+
+  .btn {
+    @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold leading-none transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply bg-blue-600 text-white shadow-[0_10px_24px_-10px_rgba(37,99,235,0.8)] hover:bg-blue-700 hover:shadow-[0_14px_28px_-10px_rgba(29,78,216,0.85)] active:scale-[0.98];
+  }
+
+  .btn-secondary {
+    @apply border border-slate-200 bg-white text-slate-700 shadow-sm hover:border-blue-200 hover:bg-blue-50/60 hover:text-blue-700 active:scale-[0.98];
+  }
+
+  .btn-ghost {
+    @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:scale-[0.98];
+  }
+
+  .btn-danger {
+    @apply border border-rose-200 bg-rose-50 text-rose-700 hover:border-rose-300 hover:bg-rose-100 active:scale-[0.98];
+  }
+
+  .btn-success {
+    @apply bg-emerald-600 text-white shadow-[0_10px_24px_-10px_rgba(5,150,105,0.8)] hover:bg-emerald-700 active:scale-[0.98];
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-slate-500;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 shadow-sm transition-all duration-200 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600;
+  }
+}
+
+/* ---------- Decorative backgrounds ---------- */
+.bg-grid-soft {
+  background-image:
+    linear-gradient(to right, rgba(37, 99, 235, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(37, 99, 235, 0.055) 1px, transparent 1px);
+  background-size: 38px 38px;
+}
+
+.bg-dots-soft {
+  background-image: radial-gradient(rgba(37, 99, 235, 0.16) 1.1px, transparent 1.1px);
+  background-size: 16px 16px;
+}
+
+.hero-glow {
+  background:
+    radial-gradient(60% 70% at 82% 12%, rgba(59, 130, 246, 0.22) 0%, transparent 65%),
+    radial-gradient(45% 55% at 8% 28%, rgba(14, 165, 233, 0.14) 0%, transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #f5f9ff 60%, #f8fafc 100%);
+}
+
+.paper-sheet {
+  background-image:
+    linear-gradient(#dbeafe 0 0, #dbeafe 0 0);
+  background-size: 62% 100%;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+.thin-scrollbar::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* ---------- Photo & certificate studios ---------- */
+.cert-art {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.photo-sheet {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+input[type='range'] {
+  accent-color: #2563eb;
+}
+
+/* ---------- Direct printing (browser print dialog) ---------- */
+.print-root {
+  position: fixed !important;
+  left: -10000px !important;
+  top: 0 !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+
+  body > .print-root {
+    display: block !important;
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  /* Full-page print sheet route (/print-sheet?order=…): print only the pages. */
+  body.print-sheet-mode > #root {
+    display: block !important;
+  }
+
+  body.print-sheet-mode .print-sheet-noprint {
+    display: none !important;
+  }
+
+  body.print-sheet-mode .print-sheet-app {
+    min-height: 0 !important;
+    display: block !important;
+    background: #ffffff !important;
+  }
+
+  body.print-sheet-mode .print-sheet-viewport {
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.print-sheet-mode .print-sheet-pages {
+    zoom: 1 !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+
+  body.print-sheet-mode .print-sheet-pages .print-page {
+    margin: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .print-page {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    break-after: page;
+    page-break-after: always;
+    margin: 0 !important;
+  }
+
+  .print-page:last-child {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+}
+
+/* ---------- Print sheet route (phone / desktop) ---------- */
+.print-sheet-pages {
+  width: fit-content;
+  max-width: none;
+  margin: 0 auto;
+}
+
+.print-sheet-pages .print-page {
+  background: #ffffff;
+  box-shadow: 0 18px 44px -24px rgba(15, 23, 42, 0.45);
+  margin-bottom: 18px;
+}
+
+.print-sheet-pages .print-page:last-child {
+  margin-bottom: 0;
+}
+
+/* ---------- Visual editor ---------- */
+.editor-workspace {
+  background-color: #e2e8f0;
+  background-image: radial-gradient(circle at 1px 1px, rgba(100, 116, 139, 0.28) 1px, transparent 0);
+  background-size: 18px 18px;
+}
+
+.editor-checker {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0;
+}
+
+.editor-canvas {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* ---------- Motion ---------- */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes floatY {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes shakeX {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(4px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-6px);
+  }
+  40%,
+  60% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes progressGrow {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+@keyframes pulseSoft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.28s ease-out both;
+}
+.animate-modal-in {
+  animation: modalIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.animate-slide-up {
+  animation: slideUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.animate-float {
+  animation: floatY 6s ease-in-out infinite;
+}
+.animate-float-slow {
+  animation: floatY 8s ease-in-out infinite;
+}
+.toast-enter {
+  animation: toastIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.animate-shake {
+  animation: shakeX 0.5s both;
+}
+.animate-progress {
+  animation: progressGrow 1.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-pulse-soft {
+  animation: pulseSoft 1.6s ease-in-out infinite;
+}
+
+/* ---------- All-format document conversion & document editor ---------- */
+.msp-pdf-export-host {
+  position: fixed;
+  left: -20000px;
+  top: 0;
+  width: 1160px;
+  background: #ffffff;
+  z-index: -9999;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.msp-doc-page,
+.msp-doc-sheet {
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #0f172a;
+  font-family: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Nirmala UI", "Noto Sans Bengali",
+    "Segoe UI", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+.msp-doc-page {
+  width: 794px;
+  height: 1123px;
+  padding: 64px 68px;
+  overflow: hidden;
+}
+
+.msp-doc-page.landscape {
+  width: 1123px;
+  height: 794px;
+  padding: 54px 64px;
+}
+
+.msp-doc-sheet {
+  width: 794px;
+  min-height: 1123px;
+  padding: 64px 68px;
+  outline: none;
+}
+
+.msp-doc-sheet.landscape {
+  width: 1123px;
+  min-height: 794px;
+  padding: 54px 64px;
+}
+
+.msp-doc-flow {
+  height: 995px;
+  overflow: hidden;
+}
+
+.msp-doc-page.landscape .msp-doc-flow {
+  height: 686px;
+}
+
+.msp-doc-page :where(h1, h2, h3, h4, h5, h6),
+.msp-doc-sheet :where(h1, h2, h3, h4, h5, h6) {
+  color: #0f172a;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  margin: 0 0 12px;
+}
+
+.msp-doc-page h1,
+.msp-doc-sheet h1 {
+  font-size: 30px;
+}
+
+.msp-doc-page h2,
+.msp-doc-sheet h2 {
+  font-size: 23px;
+}
+
+.msp-doc-page h3,
+.msp-doc-sheet h3 {
+  font-size: 19px;
+}
+
+.msp-doc-page h4,
+.msp-doc-sheet h4,
+.msp-doc-page h5,
+.msp-doc-sheet h5,
+.msp-doc-page h6,
+.msp-doc-sheet h6 {
+  font-size: 16px;
+}
+
+.msp-doc-page p,
+.msp-doc-sheet p {
+  margin: 0 0 10px;
+}
+
+.msp-doc-page :where(ul, ol),
+.msp-doc-sheet :where(ul, ol) {
+  margin: 0 0 10px;
+  padding-left: 24px;
+}
+
+.msp-doc-page ul,
+.msp-doc-sheet ul {
+  list-style: disc;
+}
+
+.msp-doc-page ol,
+.msp-doc-sheet ol {
+  list-style: decimal;
+}
+
+.msp-doc-page li,
+.msp-doc-sheet li {
+  margin: 4px 0;
+}
+
+.msp-doc-page blockquote,
+.msp-doc-sheet blockquote {
+  margin: 0 0 10px;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid #93c5fd;
+  color: #334155;
+}
+
+.msp-doc-page a,
+.msp-doc-sheet a {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.msp-doc-page code,
+.msp-doc-sheet code {
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 0.9em;
+}
+
+.msp-doc-page pre,
+.msp-doc-sheet pre,
+.msp-code-block {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace;
+  font-size: 10.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msp-doc-page table,
+.msp-doc-sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  table-layout: auto;
+}
+
+.msp-doc-page th,
+.msp-doc-page td,
+.msp-doc-sheet th,
+.msp-doc-sheet td {
+  border: 1px solid #cbd5e1;
+  padding: 5px 6px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.msp-doc-page thead th,
+.msp-doc-sheet thead th {
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+.msp-doc-page :where(td, th) :where(p, ul, ol, blockquote),
+.msp-doc-sheet :where(td, th) :where(p, ul, ol, blockquote) {
+  margin: 0;
+}
+
+.msp-doc-sheet td,
+.msp-doc-sheet th {
+  min-width: 32px;
+}
+
+.msp-doc-page table.msp-table-dense,
+.msp-doc-sheet table.msp-table-dense {
+  font-size: 8.5px;
+  line-height: 1.35;
+}
+
+.msp-doc-page table.msp-table-dense :where(th, td),
+.msp-doc-sheet table.msp-table-dense :where(th, td) {
+  padding: 2px 4px;
+}
+
+.msp-doc-page img,
+.msp-doc-sheet img {
+  max-width: 100%;
+  height: auto;
+  max-height: 760px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 10px;
+}
+
+.msp-doc-page.landscape img,
+.msp-doc-sheet.landscape img {
+  max-height: 520px;
+}
+
+.msp-doc-image {
+  margin: 0 0 10px;
+}
+
+.msp-doc-page hr,
+.msp-doc-sheet hr {
+  border: 0;
+  border-top: 1px solid #cbd5e1;
+  margin: 14px 0;
+}
+
+.msp-sheet-title {
+  color: #1e3a8a !important;
+  border-bottom: 2px solid #dbeafe;
+  padding-bottom: 6px;
+}
+
+.msp-slide-block {
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #f8fbff 0%, #ffffff 55%);
+  padding: 22px 26px;
+  font-size: 16px;
+}
+
+.msp-slide-label {
+  display: inline-block;
+  margin-bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.msp-slide-block h2 {
+  font-size: 22px;
+  margin-bottom: 10px;
+}
+
+.msp-slide-block p {
+  margin-bottom: 7px;
+}
+
+.msp-doc-sheet {
+  caret-color: #2563eb;
+}
+
+.msp-doc-sheet .msp-doc-page-break {
+  position: relative;
+  height: 0;
+  margin: 30px -68px;
+  border-top: 2px dashed #93c5fd;
+}
+
+.msp-doc-sheet.landscape .msp-doc-page-break {
+  margin-left: -64px;
+  margin-right: -64px;
+}
+
+.msp-doc-sheet .msp-doc-page-break::after {
+  content: "Page break";
+  position: absolute;
+  right: 18px;
+  top: -9px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #3b82f6;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.msp-doc-sheet:empty::before {
+  content: "Start typing your document…";
+  color: #94a3b8;
+}
+
+/* ---------- PrintKori unique public UI (teal/mint, soft pill buttons) ---------- */
+.paper-bg {
+  background:
+    radial-gradient(55% 45% at 88% 0%, rgba(20, 184, 166, 0.14) 0%, transparent 65%),
+    radial-gradient(45% 40% at 0% 18%, rgba(255, 107, 74, 0.08) 0%, transparent 60%),
+    linear-gradient(180deg, #f2f9f5 0%, #ffffff 55%, #f6fbf8 100%);
+}
+.btn-hard {
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-teal-600 to-emerald-500 px-6 py-3 text-[15px] font-bold leading-none text-white shadow-lg shadow-teal-600/25 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-teal-600/30 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+.btn-hard-outline {
+  @apply inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border border-teal-900/15 bg-white px-6 py-3 text-[15px] font-bold leading-none text-teal-900 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-teal-600/40 hover:text-teal-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+.card-hard {
+  @apply rounded-3xl border border-teal-900/10 bg-white shadow-[0_20px_45px_-22px_rgba(13,84,73,0.28)];
+}
+.grad-text {
+  @apply bg-gradient-to-r from-teal-600 via-emerald-500 to-teal-400 bg-clip-text text-transparent;
+}
+/* (Mudron-style highlight/strike/receipt decorations removed — PrintKori uses its own visual language.) */
+.font-bengali-head {
+  font-family: "Hind Siliguri", "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* QR poster printing (dashboard) */
+@media print {
+  body.printing-poster #root * { visibility: hidden; }
+  body.printing-poster #qr-poster, body.printing-poster #qr-poster * { visibility: visible; }
+  body.printing-poster #qr-poster { position: fixed; inset: 24px auto auto 50%; transform: translateX(-50%); box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
