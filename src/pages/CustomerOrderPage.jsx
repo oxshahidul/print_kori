@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Award, Camera, Coins, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
+  Award, Camera, ChevronLeft, ChevronRight, Coins, Eye, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
 } from 'lucide-react';
 import CertificateArtwork from '../components/CertificateArtwork';
+import PdfPageView from '../components/PdfPageView';
 import { autoFramePhoto } from '../lib/faceFrame';
 import { CERTIFICATE_THEME_LIST, getCertificatePageSpec } from '../lib/certificates';
 import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
@@ -104,6 +105,10 @@ export default function CustomerOrderPage() {
   const [loadError, setLoadError] = useState('');
   const [type, setType] = useState('pdf');
   const [pdfFile, setPdfFile] = useState(null);
+  const [docPrepared, setDocPrepared] = useState(null);
+  const [docBusy, setDocBusy] = useState(false);
+  const [docError, setDocError] = useState('');
+  const [previewPage, setPreviewPage] = useState(1);
   const [imgFile, setImgFile] = useState(null);
   const [imgPreview, setImgPreview] = useState('');
   const [imgEl, setImgEl] = useState(null);
@@ -190,6 +195,26 @@ export default function CustomerOrderPage() {
     setImgFile(file || null);
     setFaceMsg('');
     setImg((prev) => ({ ...prev, zoom: 1, posX: 50, posY: 35 }));
+  }
+
+  async function onDocFileChange(file) {
+    setPdfFile(file || null);
+    setDocPrepared(null);
+    setDocError('');
+    setPreviewPage(1);
+    if (!file) return;
+    if (file.size > 30 * 1024 * 1024) { setDocError('File 30 MB এর বড়।'); return; }
+    setDocBusy(true);
+    try {
+      const { prepareDocumentFile } = await import('../lib/documentConverter');
+      const prepared = await prepareDocumentFile(file);
+      if (!prepared?.blob || prepared.blob.type !== 'application/pdf') {
+        throw new Error('এই file থেকে প্রিন্টের PDF তৈরি করা যায়নি।');
+      }
+      setDocPrepared(prepared);
+    } catch (e) {
+      setDocError(e?.message || 'File পড়া যায়নি।');
+    } finally { setDocBusy(false); }
   }
 
   async function onAutoFitFace() {
@@ -286,6 +311,8 @@ export default function CustomerOrderPage() {
     return n || null;
   }, [doc.pageRange]);
 
+  const effectivePages = estPages ?? docPrepared?.pages ?? null;
+
   const rateForProduct = (product) => Number(shop?.pricing?.[product.rateKey]) || product.def;
 
   const estimate = useMemo(() => {
@@ -305,14 +332,14 @@ export default function CustomerOrderPage() {
       const rate = certPaper === 'A3' ? (certColor === 'color' ? pr.a3color : pr.a3bw) : (certColor === 'color' ? pr.a4color : pr.a4bw);
       return { total: (Number(rate) || 0) * Number(certCopies || 1), label: `${formatTaka(rate)} × ${certCopies}টি সার্টিফিকেট` };
     }
-    if (!estPages) return null;
+    if (!effectivePages) return null;
     const rate = doc.paperSize === 'A3' ? (doc.colorMode === 'color' ? pr.a3color : pr.a3bw) : (doc.colorMode === 'color' ? pr.a4color : pr.a4bw);
-    const sides = doc.duplex ? Math.ceil(estPages / 2) : estPages;
+    const sides = doc.duplex ? Math.ceil(effectivePages / 2) : effectivePages;
     let total = (Number(rate) || 0) * sides * Number(doc.copies || 1);
     if (doc.duplex && pr.duplexDiscount) total -= (total * pr.duplexDiscount) / 100;
-    return { total: Math.round(total * 100) / 100, label: `${estPages} পেজ × ${doc.copies} কপি` };
+    return { total: Math.round(total * 100) / 100, label: `${effectivePages} পেজ × ${doc.copies} কপি` };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shop, type, doc, img, certPaper, certColor, certCopies, estPages]);
+  }, [shop, type, doc, img, certPaper, certColor, certCopies, effectivePages]);
 
   const certSpec = useMemo(() => getCertificatePageSpec(certPaper, certOrient), [certPaper, certOrient]);
   const capW = Math.round((certSpec.widthMm * 96) / 25.4);
@@ -339,11 +366,14 @@ export default function CustomerOrderPage() {
     try {
       let payload;
       if (type === 'pdf') {
-        if (!pdfFile) throw new Error('একটি PDF file বাছুন।');
-        if (pdfFile.type !== 'application/pdf' && !pdfFile.name.toLowerCase().endsWith('.pdf')) throw new Error('এই ট্যাবের জন্য শুধু PDF file চলবে। ছবির জন্য ছবি ট্যাব ব্যবহার করুন।');
+        if (!pdfFile) throw new Error('একটি PDF বা Word file বাছুন।');
         if (pdfFile.size > 30 * 1024 * 1024) throw new Error('File 30 MB এর বড়।');
+        if (!docPrepared) throw new Error(docError || 'Preview তৈরি হয়নি — একটু অপেক্ষা করে আবার file বাছুন।');
+        const outBase64 = await blobToBase64(docPrepared.blob);
+        if (docPrepared.blob.size > 30 * 1024 * 1024) throw new Error('তৈরি PDF টি 30 MB এর বড়।');
         payload = {
-          orderType: 'pdf', fileBase64: await fileToBase64(pdfFile), fileName: pdfFile.name,
+          orderType: 'pdf', fileBase64: outBase64,
+          fileName: docPrepared.convertedFrom ? `${pdfFile.name.replace(/\.[^.]+$/, '')}.pdf` : pdfFile.name,
           colorMode: doc.colorMode, paperSize: doc.paperSize, copies: Number(doc.copies) || 1,
           duplex: doc.duplex, pageRange: doc.pageRange.trim(),
         };
@@ -400,7 +430,7 @@ export default function CustomerOrderPage() {
   const inputCls = 'input !border-teal-900/15 focus:!border-teal-600 focus:!ring-teal-600/15 rounded-xl';
   const bkashOptions = shop.paymentMode !== 'cash_only';
   const TYPES = [
-    ['pdf', FileText, 'ডকুমেন্ট', 'PDF ফাইল ছাপুন'],
+    ['pdf', FileText, 'ডকুমেন্ট', 'PDF / Word ছাপুন'],
     ['image', ImageIcon, 'ছবি প্রিন্ট', 'JPG/PNG থেকে প্রিন্ট'],
     ['certificate', Award, 'সার্টিফিকেট', 'নিজেই লিখে ছাপুন'],
   ];
@@ -439,14 +469,58 @@ export default function CustomerOrderPage() {
           {type === 'pdf' && (
             <>
               <div>
-                <span className="label">PDF file *</span>
+                <span className="label">ডকুমেন্ট file *</span>
                 <label className="grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-8 text-center transition hover:border-teal-600 hover:bg-teal-50">
                   <FileUp className="h-8 w-8 text-teal-600" />
-                  <span className="text-sm font-extrabold text-teal-950">{pdfFile ? pdfFile.name : 'PDF বাছতে এখানে tap করুন'}</span>
-                  <span className="text-xs font-semibold text-slate-500">{pdfFile ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB · বদলাতে আবার tap করুন` : 'সর্বোচ্চ 30 MB · PDF only'}</span>
-                  <input type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => setPdfFile(e.target.files?.[0] || null)} />
+                  <span className="text-sm font-extrabold text-teal-950">{pdfFile ? pdfFile.name : 'PDF বা Word file বাছতে tap করুন'}</span>
+                  <span className="text-xs font-semibold text-slate-500">{pdfFile ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB · বদলাতে আবার tap করুন` : 'PDF, Word (.docx/.doc) · সর্বোচ্চ 30 MB'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.doc,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="sr-only"
+                    onChange={(e) => { onDocFileChange(e.target.files?.[0] || null); e.target.value = ''; }}
+                  />
                 </label>
               </div>
+
+              {(docBusy || docPrepared || docError) && (
+                <div className="rounded-3xl border border-teal-900/10 bg-slate-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 text-sm font-extrabold text-teal-950">
+                      <Eye className="h-4.5 w-4.5 text-teal-600" /> Preview
+                      {docPrepared && <span className="text-xs font-bold text-slate-400">· {docPrepared.pages} পেজ — ঠিক এটাই ছাপা হবে</span>}
+                    </h3>
+                    {docPrepared && docPrepared.pages > 1 && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <button type="button" aria-label="আগের পেজ" disabled={previewPage <= 1} onClick={() => setPreviewPage((p) => Math.max(1, p - 1))} className="grid h-8 w-8 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
+                        <span className="min-w-16 text-center text-xs font-extrabold text-slate-600">পেজ {previewPage} / {docPrepared.pages}</span>
+                        <button type="button" aria-label="পরের পেজ" disabled={previewPage >= docPrepared.pages} onClick={() => setPreviewPage((p) => Math.min(docPrepared.pages, p + 1))} className="grid h-8 w-8 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+                      </span>
+                    )}
+                  </div>
+                  {docBusy && (
+                    <div className="grid place-items-center gap-2 py-10 text-center">
+                      <Loader2 className="h-7 w-7 animate-spin text-teal-600" />
+                      <p className="text-xs font-bold text-slate-500">Preview তৈরি হচ্ছে...</p>
+                    </div>
+                  )}
+                  {docError && !docBusy && (
+                    <p className="mt-3 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-bold text-rose-700">{docError}</p>
+                  )}
+                  {docPrepared && !docBusy && (
+                    <>
+                      <div className="mx-auto mt-3 max-w-sm overflow-hidden rounded-xl shadow-md ring-1 ring-slate-900/10">
+                        <PdfPageView blob={docPrepared.blob} pageNumber={previewPage} />
+                      </div>
+                      {docPrepared.convertedFrom && (
+                        <p className="mt-3 text-center text-[11px] font-bold text-slate-400">
+                          Word file টি প্রিন্টের PDF তে রূপান্তর করা হয়েছে — preview তে যা দেখছেন সেটাই ছাপা হবে।
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-3">
                 <div><span className="label">রং</span><Seg value={doc.colorMode} onChange={(v) => setDoc({ ...doc, colorMode: v })} options={[['bw', 'সাদা-কালো'], ['color', 'রঙিন']]} /></div>
                 <div><span className="label">কাগজ</span><Seg value={doc.paperSize} onChange={(v) => setDoc({ ...doc, paperSize: v })} options={[['A4', 'A4'], ['A3', 'A3']]} /></div>
