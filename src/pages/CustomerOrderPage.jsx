@@ -24,10 +24,33 @@ const PHOTO_PRODUCTS_UI = [
 
 const BG_SWATCHES = ['#ffffff', '#dbeafe', '#7dd3fc', '#38bdf8', '#2563eb', '#1e3a8a', '#fbcfe8'];
 
-// Which grid cells a partial sheet fills, honouring the start position.
+// Gap between photos on the sheet (mm) so copies can be cut apart, plus the
+// centred outer margin of the whole grid block on the sheet.
+const SHEET_GAP_MM = 2;
+
+function sheetGrid(product) {
+  const [sheetW, sheetH] = product.sheetMm;
+  const [cellW, cellH] = product.cellMm;
+  const fitCols = Math.floor((sheetW + SHEET_GAP_MM) / (cellW + SHEET_GAP_MM));
+  const fitRows = Math.floor((sheetH + SHEET_GAP_MM) / (cellH + SHEET_GAP_MM));
+  const cols = Math.max(1, Math.min(product.cols, fitCols));
+  const rows = Math.max(1, Math.min(product.rows, fitRows));
+  const blockW = cols * cellW + (cols - 1) * SHEET_GAP_MM;
+  const blockH = rows * cellH + (rows - 1) * SHEET_GAP_MM;
+  return {
+    cols, rows, gap: SHEET_GAP_MM, blockW, blockH,
+    originX: Math.max(0, (sheetW - blockW) / 2),
+    originY: Math.max(0, (sheetH - blockH) / 2),
+    max: cols * rows,
+  };
+}
+
+// Cell rectangles (mm) for a partial sheet, honouring the start position.
 function sheetPlacements(product, count, start) {
-  const { cols, rows } = product;
-  const n = Math.max(1, Math.min(count || 1, cols * rows));
+  const grid = sheetGrid(product);
+  const { cols, rows } = grid;
+  const [cellW, cellH] = product.cellMm;
+  const n = Math.max(1, Math.min(count || 1, grid.max));
   const rowsUsed = Math.ceil(n / cols);
   const blockCols = Math.min(cols, n);
   let startCol = 0;
@@ -35,10 +58,16 @@ function sheetPlacements(product, count, start) {
   if (start === 'top-centre' || start === 'centre') startCol = Math.floor((cols - blockCols) / 2);
   if (start === 'centre') startRow = Math.floor((rows - rowsUsed) / 2);
   const cells = [];
+  const push = (col, row) => cells.push({
+    x: grid.originX + col * (cellW + grid.gap),
+    y: grid.originY + row * (cellH + grid.gap),
+    w: cellW,
+    h: cellH,
+  });
   if (rowsUsed === 1) {
-    for (let i = 0; i < n; i += 1) cells.push([startCol + i, startRow]);
+    for (let i = 0; i < n; i += 1) push(startCol + i, startRow);
   } else {
-    for (let i = 0; i < n; i += 1) cells.push([i % cols, startRow + Math.floor(i / cols)]);
+    for (let i = 0; i < n; i += 1) push(i % cols, startRow + Math.floor(i / cols));
   }
   return cells;
 }
@@ -130,6 +159,7 @@ export default function CustomerOrderPage() {
   }, [imgFile]);
 
   const imgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
+  const imgGrid = sheetGrid(imgProduct);
   const imgCells = sheetPlacements(imgProduct, imgProduct.kind === 'sheet' ? img.perSheet : 1, img.start);
 
   // Displayed photo size (mm) inside one cell under cover-fit + user zoom.
@@ -218,9 +248,9 @@ export default function CustomerOrderPage() {
     const scale = Math.max(cellW / imgNatural.w, cellH / imgNatural.h) * img.zoom;
     const dwMm = imgNatural.w * scale;
     const dhMm = imgNatural.h * scale;
-    for (const [col, row] of imgCells) {
-      const cellX = col * cellW;
-      const cellY = row * cellH;
+    for (const cell of imgCells) {
+      const cellX = cell.x;
+      const cellY = cell.y;
       ctx.save();
       ctx.beginPath();
       ctx.rect(cellX * PPM, cellY * PPM, cellW * PPM, cellH * PPM);
@@ -513,7 +543,7 @@ export default function CustomerOrderPage() {
                   {PHOTO_PRODUCTS_UI.map((p) => (
                     <button
                       key={p.key} type="button"
-                      onClick={() => setImg((prev) => ({ ...prev, product: p.key, perSheet: Math.min(prev.perSheet || 1, p.cols * p.rows) }))}
+                      onClick={() => setImg((prev) => ({ ...prev, product: p.key, perSheet: Math.min(prev.perSheet || 1, sheetGrid(p).max) }))}
                       className={`rounded-2xl border px-3 py-2.5 text-left transition ${img.product === p.key ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}
                     >
                       <span className="block text-[13px] font-extrabold leading-tight text-teal-950">{p.label}</span>
@@ -527,12 +557,12 @@ export default function CustomerOrderPage() {
                 {imgProduct.kind === 'sheet' && (
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <span className="label">শিটে কয়টা ছবি (সর্বোচ্চ {imgProduct.cols * imgProduct.rows})</span>
+                      <span className="label">শিটে কয়টা ছবি (সর্বোচ্চ {imgGrid.max} · মাঝে {SHEET_GAP_MM} মিমি gap)</span>
                       <div className="flex items-center gap-2">
                         <button type="button" aria-label="কম করুন" onClick={() => setImg({ ...img, perSheet: Math.max(1, (Number(img.perSheet) || 1) - 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Minus className="h-4 w-4" /></button>
-                        <input type="number" min="1" max={imgProduct.cols * imgProduct.rows} className={`${inputCls} text-center`} value={img.perSheet}
-                          onChange={(e) => setImg({ ...img, perSheet: Math.min(imgProduct.cols * imgProduct.rows, Math.max(1, parseInt(e.target.value, 10) || 1)) })} />
-                        <button type="button" aria-label="বেশি করুন" onClick={() => setImg({ ...img, perSheet: Math.min(imgProduct.cols * imgProduct.rows, (Number(img.perSheet) || 1) + 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Plus className="h-4 w-4" /></button>
+                        <input type="number" min="1" max={imgGrid.max} className={`${inputCls} text-center`} value={img.perSheet}
+                          onChange={(e) => setImg({ ...img, perSheet: Math.min(imgGrid.max, Math.max(1, parseInt(e.target.value, 10) || 1)) })} />
+                        <button type="button" aria-label="বেশি করুন" onClick={() => setImg({ ...img, perSheet: Math.min(imgGrid.max, (Number(img.perSheet) || 1) + 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Plus className="h-4 w-4" /></button>
                       </div>
                     </div>
                     <div>
@@ -567,15 +597,15 @@ export default function CustomerOrderPage() {
                     className="relative mx-auto w-full bg-white shadow-lg"
                     style={{ aspectRatio: `${imgProduct.sheetMm[0]} / ${imgProduct.sheetMm[1]}`, maxWidth: imgProduct.sheetMm[0] >= imgProduct.sheetMm[1] ? 520 : 300 }}
                   >
-                    {imgPreview && imgCells.map(([col, row], i) => (
+                    {imgPreview && imgCells.map((cell, i) => (
                       <div
                         key={i}
                         className="absolute overflow-hidden ring-1 ring-slate-900/10"
                         style={{
-                          left: `${(col * imgProduct.cellMm[0] / imgProduct.sheetMm[0]) * 100}%`,
-                          top: `${(row * imgProduct.cellMm[1] / imgProduct.sheetMm[1]) * 100}%`,
-                          width: `${(imgProduct.cellMm[0] / imgProduct.sheetMm[0]) * 100}%`,
-                          height: `${(imgProduct.cellMm[1] / imgProduct.sheetMm[1]) * 100}%`,
+                          left: `${(cell.x / imgProduct.sheetMm[0]) * 100}%`,
+                          top: `${(cell.y / imgProduct.sheetMm[1]) * 100}%`,
+                          width: `${(cell.w / imgProduct.sheetMm[0]) * 100}%`,
+                          height: `${(cell.h / imgProduct.sheetMm[1]) * 100}%`,
                           background: img.bg,
                         }}
                       >
