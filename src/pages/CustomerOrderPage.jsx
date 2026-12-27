@@ -11,15 +11,15 @@ import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
 // Photo products: passport/stamp photos repeat on one sheet; the rest are
 // single full-size prints. sheetMm is the press sheet, cellMm one photo.
 const PHOTO_PRODUCTS_UI = [
-  { key: 'passport3040', label: 'পাসপোর্ট ৩০×৪০', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', def: 60, cellMm: [30, 40], sheetMm: [152.4, 101.6], cols: 5, rows: 2 },
-  { key: 'passport3545', label: 'পাসপোর্ট ৩৫×৪৫', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', def: 60, cellMm: [35, 45], sheetMm: [152.4, 101.6], cols: 4, rows: 2 },
-  { key: 'stamp', label: 'স্ট্যাম্প ২০×২৫', kind: 'sheet', backendPaper: 'STAMP', rateKey: 'stampSheet', def: 50, cellMm: [20, 25], sheetMm: [152.4, 101.6], cols: 5, rows: 4 },
-  { key: '4R', label: '4R ছবি', kind: 'single', backendPaper: '4R', rateKey: 'photoR4', def: 15, cellMm: [102, 152], sheetMm: [102, 152], cols: 1, rows: 1 },
-  { key: '5R', label: '5R ছবি', kind: 'single', backendPaper: '5R', rateKey: 'photoR5', def: 25, cellMm: [127, 178], sheetMm: [127, 178], cols: 1, rows: 1 },
-  { key: '6R', label: '6R ছবি', kind: 'single', backendPaper: '6R', rateKey: 'photoR6', def: 35, cellMm: [152, 203], sheetMm: [152, 203], cols: 1, rows: 1 },
-  { key: '8R', label: '8R ছবি', kind: 'single', backendPaper: '8R', rateKey: 'photoR8', def: 60, cellMm: [203, 254], sheetMm: [203, 254], cols: 1, rows: 1 },
-  { key: 'A4', label: 'A4 ছবি', kind: 'single', backendPaper: 'A4', rateKey: 'photoA4', def: 40, cellMm: [210, 297], sheetMm: [210, 297], cols: 1, rows: 1 },
-  { key: 'A3', label: 'A3 ছবি', kind: 'single', backendPaper: 'A3', rateKey: 'photoA3', def: 80, cellMm: [297, 420], sheetMm: [297, 420], cols: 1, rows: 1 },
+  { key: 'passport3040', label: 'পাসপোর্ট ৩০×৪০', dim: '30×40 mm · 1.18×1.57 in', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', rateKeyA4: 'passportSheetA4', def: 60, defA4: 120, cellMm: [30, 40], sheetMm: [152, 102], cols: 5, rows: 2 },
+  { key: 'passport3545', label: 'পাসপোর্ট ৩৫×৪৫', dim: '35×45 mm · 1.38×1.77 in', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', rateKeyA4: 'passportSheetA4', def: 60, defA4: 120, cellMm: [35, 45], sheetMm: [152, 102], cols: 4, rows: 2 },
+  { key: 'stamp', label: 'স্ট্যাম্প ২০×২৫', dim: '20×25 mm · 0.79×0.98 in', kind: 'sheet', backendPaper: 'STAMP', rateKey: 'stampSheet', rateKeyA4: 'stampSheetA4', def: 50, defA4: 100, cellMm: [20, 25], sheetMm: [152, 102], cols: 5, rows: 4 },
+  { key: '4R', label: '4R ছবি', dim: '4×6 in · 102×152 mm', kind: 'single', backendPaper: '4R', rateKey: 'photoR4', def: 15, cellMm: [102, 152], sheetMm: [102, 152], cols: 1, rows: 1 },
+  { key: '5R', label: '5R ছবি', dim: '5×7 in · 127×178 mm', kind: 'single', backendPaper: '5R', rateKey: 'photoR5', def: 25, cellMm: [127, 178], sheetMm: [127, 178], cols: 1, rows: 1 },
+  { key: '6R', label: '6R ছবি', dim: '6×8 in · 152×203 mm', kind: 'single', backendPaper: '6R', rateKey: 'photoR6', def: 35, cellMm: [152, 203], sheetMm: [152, 203], cols: 1, rows: 1 },
+  { key: '8R', label: '8R ছবি', dim: '8×10 in · 203×254 mm', kind: 'single', backendPaper: '8R', rateKey: 'photoR8', def: 60, cellMm: [203, 254], sheetMm: [203, 254], cols: 1, rows: 1 },
+  { key: 'A4', label: 'A4 ছবি', dim: '8.27×11.69 in · 210×297 mm', kind: 'single', backendPaper: 'A4', rateKey: 'photoA4', def: 40, cellMm: [210, 297], sheetMm: [210, 297], cols: 1, rows: 1 },
+  { key: 'A3', label: 'A3 ছবি', dim: '11.69×16.54 in · 297×420 mm', kind: 'single', backendPaper: 'A3', rateKey: 'photoA3', def: 80, cellMm: [297, 420], sheetMm: [297, 420], cols: 1, rows: 1 },
 ];
 
 const BG_SWATCHES = ['#ffffff', '#dbeafe', '#7dd3fc', '#38bdf8', '#2563eb', '#1e3a8a', '#fbcfe8'];
@@ -115,7 +115,7 @@ export default function CustomerOrderPage() {
   const [contact, setContact] = useState({ customerName: '', mobile: '' });
   const [doc, setDoc] = useState({ colorMode: 'bw', paperSize: 'A4', copies: 1, duplex: false, pageRange: '' });
   const [img, setImg] = useState({
-    product: 'passport3040', perSheet: 5, sheets: 1, colorMode: 'color',
+    product: 'passport3040', sheetPaper: '4R', perSheet: 5, sheets: 1, colorMode: 'color',
     zoom: 1, posX: 50, posY: 35, bg: '#ffffff', start: 'top-left',
   });
   const [cert, setCert] = useState({
@@ -158,7 +158,11 @@ export default function CustomerOrderPage() {
     return () => URL.revokeObjectURL(url);
   }, [imgFile]);
 
-  const imgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
+  const baseImgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
+  // Passport/stamp sheets can be laid out on a 4R sheet or a full A4 sheet.
+  const imgProduct = baseImgProduct.kind === 'sheet' && img.sheetPaper === 'A4'
+    ? { ...baseImgProduct, sheetMm: [297, 210], cols: 99, rows: 99, rateKey: baseImgProduct.rateKeyA4, def: baseImgProduct.defA4 }
+    : baseImgProduct;
   const imgGrid = sheetGrid(imgProduct);
   const imgCells = sheetPlacements(imgProduct, imgProduct.kind === 'sheet' ? img.perSheet : 1, img.start);
 
@@ -352,6 +356,7 @@ export default function CustomerOrderPage() {
           orderType: 'image', fileBase64: sheetBase64,
           fileName: `${imgFile.name.replace(/\.[^.]+$/, '')}-sheet.pdf`,
           colorMode: img.colorMode, paperSize: imgProduct.backendPaper,
+          sheetPaper: imgProduct.kind === 'sheet' ? img.sheetPaper : undefined,
           copies: Math.max(1, Number(img.sheets) || 1), duplex: false, pageRange: '',
         };
       } else {
@@ -547,6 +552,7 @@ export default function CustomerOrderPage() {
                       className={`rounded-2xl border px-3 py-2.5 text-left transition ${img.product === p.key ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}
                     >
                       <span className="block text-[13px] font-extrabold leading-tight text-teal-950">{p.label}</span>
+                      <span className="block text-[10px] font-semibold text-slate-400">{p.dim}</span>
                       <span className="mt-0.5 block text-xs font-bold text-teal-700">
                         {formatTaka(rateForProduct(p))}{p.kind === 'sheet' ? '/শিট' : '/টি'}
                       </span>
@@ -554,6 +560,21 @@ export default function CustomerOrderPage() {
                   ))}
                 </div>
 
+                {imgProduct.kind === 'sheet' && (
+                  <div className="mt-4">
+                    <span className="label">শিটের কাগজ</span>
+                    <Seg
+                      value={img.sheetPaper}
+                      onChange={(v) => {
+                        const bp = PHOTO_PRODUCTS_UI.find((x) => x.key === img.product) || PHOTO_PRODUCTS_UI[0];
+                        const np = v === 'A4' ? { ...bp, sheetMm: [297, 210], cols: 99, rows: 99 } : bp;
+                        setImg((prev) => ({ ...prev, sheetPaper: v, perSheet: Math.min(prev.perSheet || 1, sheetGrid(np).max) }));
+                      }}
+                      options={[['4R', '4R শিট · 152×102'], ['A4', 'A4 শিট · 297×210']]}
+                    />
+                    <p className="mt-1.5 text-[11px] font-bold text-teal-800">এই শিটে {formatTaka(rateForProduct(imgProduct))}/শিট · সর্বোচ্চ {imgGrid.max}টি ছবি বসবে</p>
+                  </div>
+                )}
                 {imgProduct.kind === 'sheet' && (
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>

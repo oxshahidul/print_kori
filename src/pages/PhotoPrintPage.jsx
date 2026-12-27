@@ -1667,7 +1667,7 @@ export default function PhotoPrintPage() {
                     <div
                       className="grid place-items-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-6 text-center"
                       style={{
-                        aspectRatio: `${product.sheetWidthMm || 152.4} / ${product.sheetHeightMm || 101.6}`,
+                        aspectRatio: `${product.sheetWidthMm || 152} / ${product.sheetHeightMm || 102}`,
                       }}
                     >
                       <div>

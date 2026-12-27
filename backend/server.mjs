@@ -19,7 +19,7 @@ const MAX_BODY = 40 * 1024 * 1024; // 40 MB (base64 PDF)
 const DEFAULT_PRICING = {
   a4bw: 2, a4color: 10, a3bw: 5, a3color: 20, duplexDiscount: 5,
   photoR4: 15, photoR5: 25, photoR6: 35, photoR8: 60, photoA4: 40, photoA3: 80,
-  passportSheet: 60, stampSheet: 50,
+  passportSheet: 60, stampSheet: 50, passportSheetA4: 120, stampSheetA4: 100,
 };
 const PHOTO_PAPERS = ['4R', '5R', '6R', '8R', 'A4', 'A3', 'PASSPORT', 'STAMP'];
 
@@ -125,10 +125,12 @@ async function countPdfPages(buffer) {
     return Math.max(1, matches ? matches.length : 1);
   }
 }
-function calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType = 'pdf' }) {
+function calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType = 'pdf', sheetPaper }) {
   const p = { ...DEFAULT_PRICING, ...(shop.pricing || {}) };
   if (orderType === 'image') {
-    const key = { PASSPORT: 'passportSheet', STAMP: 'stampSheet', '4R': 'photoR4', '5R': 'photoR5', '6R': 'photoR6', '8R': 'photoR8', A4: 'photoA4', A3: 'photoA3' }[paperSize] || 'photoA4';
+    const key = paperSize === 'PASSPORT' && sheetPaper === 'A4' ? 'passportSheetA4'
+      : paperSize === 'STAMP' && sheetPaper === 'A4' ? 'stampSheetA4'
+      : { PASSPORT: 'passportSheet', STAMP: 'stampSheet', '4R': 'photoR4', '5R': 'photoR5', '6R': 'photoR6', '8R': 'photoR8', A4: 'photoA4', A3: 'photoA3' }[paperSize] || 'photoA4';
     const rate = Number(p[key]) || DEFAULT_PRICING[key];
     return { rate, printedSides: copies, discount: 0, total: Math.round(rate * copies * 100) / 100 };
   }
@@ -304,7 +306,10 @@ async function handleApi(req, res, url) {
       ? Object.fromEntries(['theme', 'organization', 'title', 'subtitle', 'recipient', 'description', 'date', 'signatory', 'signatoryTitle', 'certificateNo', 'orientation']
           .map((k) => [k, String(b.certificate[k] || '').slice(0, 400)]))
       : null;
-    const pricingCalc = calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType });
+    const sheetPaper = orderType === 'image' && ['PASSPORT', 'STAMP'].includes(paperSize)
+      ? (b.sheetPaper === 'A4' ? 'A4' : '4R')
+      : null;
+    const pricingCalc = calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType, sheetPaper });
     const paymentMethod = b.paymentMethod === 'bkash' ? 'bkash' : 'cash';
 
     let status = 'CASH_PENDING'; let paymentStatus = 'pending'; let released = false;
@@ -321,7 +326,7 @@ async function handleApi(req, res, url) {
       id: orderId, token: orderToken(), shopId: shop.id,
       customerName: String(b.customerName || '').trim(), mobile: String(b.mobile || '').trim(),
       fileName: String(b.fileName || 'document.pdf'), filePath, fileSize: buffer.length, fileDeletedAt: null,
-      orderType, certificate,
+      orderType, certificate, sheetPaper,
       pages, rangeCount, pageRange: orderType === 'pdf' ? String(b.pageRange || '') : '', colorMode, paperSize, copies, duplex,
       ...pricingCalc, paymentMethod, paymentStatus, status, released,
       tranxId: String(b.tranxId || ''), senderNumber: String(b.senderNumber || ''),

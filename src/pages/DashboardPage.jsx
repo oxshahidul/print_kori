@@ -885,7 +885,8 @@ export default function DashboardPage() {
                   <p className="mt-1 text-xs font-semibold text-slate-400">Customer ছবি order এ এই দামেই হিসাব হবে। সার্টিফিকেট ডকুমেন্ট রেটে (A4/A3 × রঙিন/সাদা-কালো × কপি) হিসাব হয়।</p>
                   <div className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
                     {[
-                      ['passportSheet', 'পাসপোর্ট শিট'], ['stampSheet', 'স্ট্যাম্প শিট'],
+                      ['passportSheet', 'পাসপোর্ট শিট (4R)'], ['passportSheetA4', 'পাসপোর্ট শিট (A4)'],
+                      ['stampSheet', 'স্ট্যাম্প শিট (4R)'], ['stampSheetA4', 'স্ট্যাম্প শিট (A4)'],
                       ['photoR4', '4R ছবি'], ['photoR5', '5R ছবি'], ['photoR6', '6R ছবি'],
                       ['photoR8', '8R ছবি'], ['photoA4', 'A4 ছবি'], ['photoA3', 'A3 ছবি'],
                     ].map(([k, label]) => (
