@@ -77,7 +77,7 @@ async function spoolToPrinter(file, job) {
     side: job.duplex ? 'duplexlong' : 'simplex',
     scale: job.orderType === 'pdf' ? 'fit' : 'noscale',
     silent: true,
-    paperSize: { A4: 'A4', A3: 'A3', '4R': '4x6', '5R': '5x7', '6R': '6x8', '8R': '8x10' }[job.paperSize] || 'A4',
+    paperSize: { A4: 'A4', A3: 'A3', '4R': '4x6', '5R': '5x7', '6R': '6x8', '8R': '8x10', PASSPORT: '4x6', STAMP: '4x6' }[job.paperSize] || 'A4',
   };
   if (job.pageRange) options.pages = String(job.pageRange).replace(/\s+/g, '');
   await print(file, options);

@@ -1,20 +1,47 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Award, Coins, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Phone, Printer,
+  Award, Camera, Coins, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
 } from 'lucide-react';
 import CertificateArtwork from '../components/CertificateArtwork';
+import { autoFramePhoto } from '../lib/faceFrame';
 import { CERTIFICATE_THEME_LIST, getCertificatePageSpec } from '../lib/certificates';
 import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
 
-const PHOTO_PAPERS = [
-  { key: '4R', label: '4R', sub: '৪×৬ ইঞ্চি', mm: [102, 152], rateKey: 'photoR4', def: 15 },
-  { key: '5R', label: '5R', sub: '৫×৭ ইঞ্চি', mm: [127, 178], rateKey: 'photoR5', def: 25 },
-  { key: '6R', label: '6R', sub: '৬×৮ ইঞ্চি', mm: [152, 203], rateKey: 'photoR6', def: 35 },
-  { key: '8R', label: '8R', sub: '৮×১০ ইঞ্চি', mm: [203, 254], rateKey: 'photoR8', def: 60 },
-  { key: 'A4', label: 'A4', sub: '210×297 মিমি', mm: [210, 297], rateKey: 'photoA4', def: 40 },
-  { key: 'A3', label: 'A3', sub: '297×420 মিমি', mm: [297, 420], rateKey: 'photoA3', def: 80 },
+// Photo products: passport/stamp photos repeat on one sheet; the rest are
+// single full-size prints. sheetMm is the press sheet, cellMm one photo.
+const PHOTO_PRODUCTS_UI = [
+  { key: 'passport3040', label: 'পাসপোর্ট ৩০×৪০', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', def: 60, cellMm: [30, 40], sheetMm: [152.4, 101.6], cols: 5, rows: 2 },
+  { key: 'passport3545', label: 'পাসপোর্ট ৩৫×৪৫', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', def: 60, cellMm: [35, 45], sheetMm: [152.4, 101.6], cols: 4, rows: 2 },
+  { key: 'stamp', label: 'স্ট্যাম্প ২০×২৫', kind: 'sheet', backendPaper: 'STAMP', rateKey: 'stampSheet', def: 50, cellMm: [20, 25], sheetMm: [152.4, 101.6], cols: 5, rows: 4 },
+  { key: '4R', label: '4R ছবি', kind: 'single', backendPaper: '4R', rateKey: 'photoR4', def: 15, cellMm: [102, 152], sheetMm: [102, 152], cols: 1, rows: 1 },
+  { key: '5R', label: '5R ছবি', kind: 'single', backendPaper: '5R', rateKey: 'photoR5', def: 25, cellMm: [127, 178], sheetMm: [127, 178], cols: 1, rows: 1 },
+  { key: '6R', label: '6R ছবি', kind: 'single', backendPaper: '6R', rateKey: 'photoR6', def: 35, cellMm: [152, 203], sheetMm: [152, 203], cols: 1, rows: 1 },
+  { key: '8R', label: '8R ছবি', kind: 'single', backendPaper: '8R', rateKey: 'photoR8', def: 60, cellMm: [203, 254], sheetMm: [203, 254], cols: 1, rows: 1 },
+  { key: 'A4', label: 'A4 ছবি', kind: 'single', backendPaper: 'A4', rateKey: 'photoA4', def: 40, cellMm: [210, 297], sheetMm: [210, 297], cols: 1, rows: 1 },
+  { key: 'A3', label: 'A3 ছবি', kind: 'single', backendPaper: 'A3', rateKey: 'photoA3', def: 80, cellMm: [297, 420], sheetMm: [297, 420], cols: 1, rows: 1 },
 ];
+
+const BG_SWATCHES = ['#ffffff', '#dbeafe', '#7dd3fc', '#38bdf8', '#2563eb', '#1e3a8a', '#fbcfe8'];
+
+// Which grid cells a partial sheet fills, honouring the start position.
+function sheetPlacements(product, count, start) {
+  const { cols, rows } = product;
+  const n = Math.max(1, Math.min(count || 1, cols * rows));
+  const rowsUsed = Math.ceil(n / cols);
+  const blockCols = Math.min(cols, n);
+  let startCol = 0;
+  let startRow = 0;
+  if (start === 'top-centre' || start === 'centre') startCol = Math.floor((cols - blockCols) / 2);
+  if (start === 'centre') startRow = Math.floor((rows - rowsUsed) / 2);
+  const cells = [];
+  if (rowsUsed === 1) {
+    for (let i = 0; i < n; i += 1) cells.push([startCol + i, startRow]);
+  } else {
+    for (let i = 0; i < n; i += 1) cells.push([i % cols, startRow + Math.floor(i / cols)]);
+  }
+  return cells;
+}
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -25,34 +52,8 @@ function blobToBase64(blob) {
   });
 }
 
-async function imageFileToPdf(file, paperKey) {
-  const paper = PHOTO_PAPERS.find((p) => p.key === paperKey) || PHOTO_PAPERS[0];
-  const dataUrl = await new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result || ''));
-    r.onerror = () => reject(new Error('ছবিটি পড়া যায়নি।'));
-    r.readAsDataURL(file);
-  });
-  const img = await new Promise((resolve, reject) => {
-    const i = new Image();
-    i.onload = () => resolve(i);
-    i.onerror = () => reject(new Error('ছবিটি পড়া যায়নি।'));
-    i.src = dataUrl;
-  });
-  const landscape = img.naturalWidth > img.naturalHeight;
-  const [baseW, baseH] = paper.mm;
-  const widthMm = landscape ? baseH : baseW;
-  const heightMm = landscape ? baseW : baseH;
-  const { jsPDF } = await import('jspdf');
-  const pdf = new jsPDF({ orientation: landscape ? 'landscape' : 'portrait', unit: 'mm', format: [widthMm, heightMm], compress: true });
-  const scale = Math.min(widthMm / img.naturalWidth, heightMm / img.naturalHeight);
-  const dw = img.naturalWidth * scale;
-  const dh = img.naturalHeight * scale;
-  const format = dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-  pdf.addImage(dataUrl, format, (widthMm - dw) / 2, (heightMm - dh) / 2, dw, dh, undefined, 'FAST');
-  const blob = pdf.output('blob');
-  return { base64: await blobToBase64(blob), fileName: `${file.name.replace(/\.[^.]+$/, '')}.pdf` };
-}
+/* The photo sheet PDF is built on a canvas in the component (it needs the
+   loaded image element plus the user's zoom/pan/background choices). */
 
 function Seg({ value, onChange, options }) {
   return (
@@ -76,10 +77,18 @@ export default function CustomerOrderPage() {
   const [pdfFile, setPdfFile] = useState(null);
   const [imgFile, setImgFile] = useState(null);
   const [imgPreview, setImgPreview] = useState('');
+  const [imgEl, setImgEl] = useState(null);
+  const [imgNatural, setImgNatural] = useState(null);
+  const [faceBusy, setFaceBusy] = useState(false);
+  const [faceMsg, setFaceMsg] = useState('');
+  const imgDragRef = useRef(null);
 
   const [contact, setContact] = useState({ customerName: '', mobile: '' });
   const [doc, setDoc] = useState({ colorMode: 'bw', paperSize: 'A4', copies: 1, duplex: false, pageRange: '' });
-  const [img, setImg] = useState({ paper: '4R', copies: 1, colorMode: 'color' });
+  const [img, setImg] = useState({
+    product: 'passport3040', perSheet: 5, sheets: 1, colorMode: 'color',
+    zoom: 1, posX: 50, posY: 35, bg: '#ffffff', start: 'top-left',
+  });
   const [cert, setCert] = useState({
     theme: 'royal', organization: '', title: 'Certificate of Achievement',
     subtitle: 'This certificate is proudly presented to', recipient: '', description: '',
@@ -108,11 +117,130 @@ export default function CustomerOrderPage() {
   }, [slug]);
 
   useEffect(() => {
-    if (!imgFile) { setImgPreview(''); return; }
+    if (!imgFile) { setImgPreview(''); setImgEl(null); setImgNatural(null); return undefined; }
     const url = URL.createObjectURL(imgFile);
     setImgPreview(url);
+    const image = new Image();
+    image.onload = () => {
+      setImgEl(image);
+      setImgNatural({ w: image.naturalWidth, h: image.naturalHeight });
+    };
+    image.src = url;
     return () => URL.revokeObjectURL(url);
   }, [imgFile]);
+
+  const imgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
+  const imgCells = sheetPlacements(imgProduct, imgProduct.kind === 'sheet' ? img.perSheet : 1, img.start);
+
+  // Displayed photo size (mm) inside one cell under cover-fit + user zoom.
+  const dispMm = (() => {
+    if (!imgNatural) return null;
+    const [cw, ch] = imgProduct.cellMm;
+    const scale = Math.max(cw / imgNatural.w, ch / imgNatural.h) * img.zoom;
+    return { w: imgNatural.w * scale, h: imgNatural.h * scale };
+  })();
+
+  const photoImgStyle = dispMm ? {
+    position: 'absolute',
+    width: `${(dispMm.w / imgProduct.cellMm[0]) * 100}%`,
+    height: 'auto',
+    maxWidth: 'none',
+    left: `${(((imgProduct.cellMm[0] - dispMm.w) * img.posX) / 100 / imgProduct.cellMm[0]) * 100}%`,
+    top: `${(((imgProduct.cellMm[1] - dispMm.h) * img.posY) / 100 / imgProduct.cellMm[1]) * 100}%`,
+    pointerEvents: 'none',
+    userSelect: 'none',
+    filter: img.colorMode === 'bw' ? 'grayscale(1)' : 'none',
+  } : { width: '100%', height: '100%', objectFit: 'cover' };
+
+  function onImgFileChange(file) {
+    setImgFile(file || null);
+    setFaceMsg('');
+    setImg((prev) => ({ ...prev, zoom: 1, posX: 50, posY: 35 }));
+  }
+
+  async function onAutoFitFace() {
+    if (!imgFile) return;
+    setFaceBusy(true); setFaceMsg('');
+    try {
+      const [cw, ch] = imgProduct.cellMm;
+      const frame = await autoFramePhoto(imgFile, cw, ch);
+      if (frame.detected) {
+        setImg((prev) => ({ ...prev, zoom: frame.zoom, posX: frame.posX, posY: frame.posY }));
+        setFaceMsg('মুখ অনুযায়ী সাজানো হয়েছে ✓');
+      } else {
+        setFaceMsg('মুখ পাওয়া যায়নি — ছবিটা drag করে/zoom দিয়ে নিজে সাজান।');
+      }
+    } catch {
+      setFaceMsg('Face detection চলেনি — নিজে drag/zoom করে সাজান।');
+    } finally { setFaceBusy(false); }
+  }
+
+  function onCellPointerDown(e) {
+    if (!imgEl) return;
+    e.preventDefault();
+    imgDragRef.current = { x: e.clientX, y: e.clientY, posX: img.posX, posY: img.posY };
+    const move = (ev) => {
+      const start = imgDragRef.current;
+      if (!start) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const [cw, ch] = imgProduct.cellMm;
+      if (!dispMm || !rect.width) return;
+      const clamp = (v) => Math.min(100, Math.max(0, v));
+      // offsetMm = (cell - displayed) * pos% — dragging moves the image with the pointer.
+      const nextPosX = dispMm.w > cw
+        ? clamp(start.posX + (((ev.clientX - start.x) / rect.width) * cw) / (cw - dispMm.w) * 100)
+        : start.posX;
+      const nextPosY = dispMm.h > ch
+        ? clamp(start.posY + (((ev.clientY - start.y) / rect.height) * ch) / (ch - dispMm.h) * 100)
+        : start.posY;
+      setImg((prev) => ({ ...prev, posX: nextPosX, posY: nextPosY }));
+    };
+    const up = () => {
+      imgDragRef.current = null;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
+
+  async function buildPhotoSheetPdfBase64() {
+    if (!imgEl || !imgNatural) throw new Error('ছবিটি এখনো লোড হয়নি। একটু অপেক্ষা করুন।');
+    const [sheetW, sheetH] = imgProduct.sheetMm;
+    const [cellW, cellH] = imgProduct.cellMm;
+    const PPM = 12; // ~300 dpi
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(sheetW * PPM);
+    canvas.height = Math.round(sheetH * PPM);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const scale = Math.max(cellW / imgNatural.w, cellH / imgNatural.h) * img.zoom;
+    const dwMm = imgNatural.w * scale;
+    const dhMm = imgNatural.h * scale;
+    for (const [col, row] of imgCells) {
+      const cellX = col * cellW;
+      const cellY = row * cellH;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(cellX * PPM, cellY * PPM, cellW * PPM, cellH * PPM);
+      ctx.clip();
+      ctx.fillStyle = img.bg || '#ffffff';
+      ctx.fillRect(cellX * PPM, cellY * PPM, cellW * PPM, cellH * PPM);
+      if (img.colorMode === 'bw') ctx.filter = 'grayscale(1)';
+      const dxMm = cellX + (cellW - dwMm) * (img.posX / 100);
+      const dyMm = cellY + (cellH - dhMm) * (img.posY / 100);
+      ctx.drawImage(imgEl, dxMm * PPM, dyMm * PPM, dwMm * PPM, dhMm * PPM);
+      ctx.restore();
+    }
+    const { jsPDF } = await import('jspdf');
+    const pdf = new jsPDF({
+      orientation: sheetW >= sheetH ? 'landscape' : 'portrait',
+      unit: 'mm', format: [sheetW, sheetH], compress: true,
+    });
+    pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, sheetW, sheetH, undefined, 'FAST');
+    return blobToBase64(pdf.output('blob'));
+  }
 
   const estPages = useMemo(() => {
     if (!doc.pageRange) return null;
@@ -124,17 +252,20 @@ export default function CustomerOrderPage() {
     return n || null;
   }, [doc.pageRange]);
 
-  const photoRate = (paperKey) => {
-    const p = PHOTO_PAPERS.find((x) => x.key === paperKey) || PHOTO_PAPERS[0];
-    return Number(shop?.pricing?.[p.rateKey]) || p.def;
-  };
+  const rateForProduct = (product) => Number(shop?.pricing?.[product.rateKey]) || product.def;
 
   const estimate = useMemo(() => {
     if (!shop) return null;
     const pr = shop.pricing || {};
     if (type === 'image') {
-      const rate = photoRate(img.paper);
-      return { total: rate * Number(img.copies || 1), label: `${formatTaka(rate)} × ${img.copies}টি প্রিন্ট` };
+      const rate = rateForProduct(imgProduct);
+      const sheets = Math.max(1, Number(img.sheets) || 1);
+      return {
+        total: rate * sheets,
+        label: imgProduct.kind === 'sheet'
+          ? `${formatTaka(rate)} × ${sheets} শিট (${img.perSheet}টি করে)`
+          : `${formatTaka(rate)} × ${sheets}টি প্রিন্ট`,
+      };
     }
     if (type === 'certificate') {
       const rate = certPaper === 'A3' ? (certColor === 'color' ? pr.a3color : pr.a3bw) : (certColor === 'color' ? pr.a4color : pr.a4bw);
@@ -186,10 +317,12 @@ export default function CustomerOrderPage() {
         if (!imgFile) throw new Error('একটি ছবি বাছুন।');
         if (!imgFile.type.startsWith('image/')) throw new Error('ছবির file বাছুন (JPG/PNG/WebP)।');
         if (imgFile.size > 30 * 1024 * 1024) throw new Error('ছবি 30 MB এর বড়।');
-        const converted = await imageFileToPdf(imgFile, img.paper);
+        const sheetBase64 = await buildPhotoSheetPdfBase64();
         payload = {
-          orderType: 'image', fileBase64: converted.base64, fileName: converted.fileName,
-          colorMode: img.colorMode, paperSize: img.paper, copies: Number(img.copies) || 1, duplex: false, pageRange: '',
+          orderType: 'image', fileBase64: sheetBase64,
+          fileName: `${imgFile.name.replace(/\.[^.]+$/, '')}-sheet.pdf`,
+          colorMode: img.colorMode, paperSize: imgProduct.backendPaper,
+          copies: Math.max(1, Number(img.sheets) || 1), duplex: false, pageRange: '',
         };
       } else {
         if (!cert.organization.trim() || !cert.title.trim() || !cert.recipient.trim()) {
@@ -296,36 +429,173 @@ export default function CustomerOrderPage() {
 
           {type === 'image' && (
             <>
+              {/* Step 1: photo */}
               <div>
-                <span className="label">ছবি *</span>
-                <label className="grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-7 text-center transition hover:border-teal-600 hover:bg-teal-50">
-                  {imgPreview
-                    ? <img src={imgPreview} alt="আপনার ছবি" className="max-h-44 rounded-2xl object-contain shadow" />
-                    : <ImageIcon className="h-9 w-9 text-teal-600" />}
-                  <span className="text-sm font-extrabold text-teal-950">{imgFile ? imgFile.name : 'ছবি বাছতে tap করুন'}</span>
-                  <span className="text-xs font-semibold text-slate-500">JPG, PNG, WebP · সর্বোচ্চ 30 MB · ছবির অনুপাত অনুযায়ী কাগজে বসবে</span>
-                  <input type="file" accept="image/*" className="sr-only" onChange={(e) => setImgFile(e.target.files?.[0] || null)} />
-                </label>
+                <h3 className="flex items-center gap-2.5 text-[15px] font-extrabold text-teal-950">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-teal-600 text-sm font-extrabold text-white">১</span>
+                  ছবি তুলুন / যোগ করুন
+                </h3>
+                {!imgFile ? (
+                  <label className="mt-3 grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-9 text-center transition hover:border-teal-600 hover:bg-teal-50">
+                    <Camera className="h-9 w-9 text-teal-600" />
+                    <span className="text-sm font-extrabold text-teal-950">ছবি বাছতে tap করুন</span>
+                    <span className="text-xs font-semibold text-slate-500">JPG, PNG, WebP · সর্বোচ্চ 30 MB · ফোনের ক্যামেরা দিয়েও তুলতে পারবেন</span>
+                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => onImgFileChange(e.target.files?.[0] || null)} />
+                  </label>
+                ) : (
+                  <div className="mt-3 grid gap-4 rounded-3xl border border-teal-900/10 bg-slate-50/70 p-4 sm:grid-cols-[190px_1fr]">
+                    <div>
+                      <div
+                        className="relative w-full cursor-grab touch-none overflow-hidden rounded-2xl shadow-md active:cursor-grabbing"
+                        style={{ aspectRatio: `${imgProduct.cellMm[0]} / ${imgProduct.cellMm[1]}`, background: img.bg }}
+                        onPointerDown={onCellPointerDown}
+                        role="img"
+                        aria-label="ছবির preview — drag করে সাজান"
+                      >
+                        {imgPreview && <img src={imgPreview} alt="আপনার ছবি" style={photoImgStyle} draggable={false} />}
+                      </div>
+                      <p className="mt-2 truncate text-center text-[11px] font-bold text-slate-400">{imgFile.name}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-extrabold text-teal-950">
+                        {imgProduct.cellMm[0]}×{imgProduct.cellMm[1]} মিমি · 300 DPI তে ছাপা হবে
+                      </p>
+                      <div className="mt-3 flex items-center gap-3">
+                        <span className="text-xs font-extrabold text-slate-500">Zoom</span>
+                        <input
+                          type="range" min="1" max="3" step="0.01" className="min-w-0 flex-1 accent-[#0e7c6b]"
+                          value={img.zoom}
+                          onChange={(e) => setImg({ ...img, zoom: Number(e.target.value) })}
+                          aria-label="Zoom"
+                        />
+                        <span className="w-12 text-right text-xs font-extrabold text-teal-800">{Math.round(img.zoom * 100)}%</span>
+                      </div>
+                      <button
+                        type="button" onClick={onAutoFitFace} disabled={faceBusy}
+                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-teal-600 to-emerald-500 px-5 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-teal-600/25 transition hover:-translate-y-0.5 disabled:opacity-50"
+                      >
+                        {faceBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanFace className="h-4.5 w-4.5" />}
+                        মুখ অনুযায়ী সাজান (Auto-fit)
+                      </button>
+                      {faceMsg && <p className="mt-2 text-xs font-bold text-teal-800">{faceMsg}</p>}
+                      <div className="mt-4">
+                        <span className="label">ব্যাকগ্রাউন্ডের রঙ</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {BG_SWATCHES.map((c) => (
+                            <button
+                              key={c} type="button" aria-label={`Background ${c}`}
+                              onClick={() => setImg({ ...img, bg: c })}
+                              className={`h-8 w-8 rounded-full border shadow-sm transition ${img.bg === c ? 'ring-2 ring-teal-600 ring-offset-2' : 'border-slate-300 hover:scale-110'}`}
+                              style={{ background: c }}
+                            />
+                          ))}
+                          <label className="grid h-8 w-8 cursor-pointer place-items-center rounded-full shadow-sm ring-1 ring-slate-300" style={{ background: 'conic-gradient(#f43f5e, #f59e0b, #84cc16, #06b6d4, #8b5cf6, #f43f5e)' }} title="নিজের রঙ বাছুন">
+                            <input type="color" className="sr-only" value={img.bg} onChange={(e) => setImg({ ...img, bg: e.target.value })} aria-label="নিজের ব্যাকগ্রাউন্ড রঙ" />
+                          </label>
+                        </div>
+                        <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-400">
+                          ছবিটি drag করে মুখের জায়গা ঠিক করুন — শিটের সব কপিতে একইভাবে বসবে। Zoom কমালে চারপাশে বাছাই করা ব্যাকগ্রাউন্ডের রঙ দেখা যাবে।
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => onImgFileChange(null)} className="mt-3 text-xs font-extrabold text-rose-600 underline underline-offset-2">ছবি বদলান</button>
+                    </div>
+                  </div>
+                )}
               </div>
+
+              {/* Step 2: size + layout */}
               <div>
-                <span className="label">কাগজের সাইজ (প্রতি প্রিন্টের দামসহ)</span>
-                <div className="grid grid-cols-3 gap-2">
-                  {PHOTO_PAPERS.map((p) => (
-                    <button key={p.key} type="button" onClick={() => setImg({ ...img, paper: p.key })}
-                      className={`rounded-2xl border px-3 py-2.5 text-left transition ${img.paper === p.key ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}>
-                      <span className="block text-sm font-extrabold text-teal-950">{p.label} <span className="text-[11px] font-semibold text-slate-400">{p.sub}</span></span>
-                      <span className="mt-0.5 block text-xs font-bold text-teal-700">{formatTaka(photoRate(p.key))}/টি</span>
+                <h3 className="flex items-center gap-2.5 text-[15px] font-extrabold text-teal-950">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-teal-600 text-sm font-extrabold text-white">২</span>
+                  সাইজ বাছুন
+                </h3>
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {PHOTO_PRODUCTS_UI.map((p) => (
+                    <button
+                      key={p.key} type="button"
+                      onClick={() => setImg((prev) => ({ ...prev, product: p.key, perSheet: Math.min(prev.perSheet || 1, p.cols * p.rows) }))}
+                      className={`rounded-2xl border px-3 py-2.5 text-left transition ${img.product === p.key ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}
+                    >
+                      <span className="block text-[13px] font-extrabold leading-tight text-teal-950">{p.label}</span>
+                      <span className="mt-0.5 block text-xs font-bold text-teal-700">
+                        {formatTaka(rateForProduct(p))}{p.kind === 'sheet' ? '/শিট' : '/টি'}
+                      </span>
                     </button>
                   ))}
                 </div>
+
+                {imgProduct.kind === 'sheet' && (
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <span className="label">শিটে কয়টা ছবি (সর্বোচ্চ {imgProduct.cols * imgProduct.rows})</span>
+                      <div className="flex items-center gap-2">
+                        <button type="button" aria-label="কম করুন" onClick={() => setImg({ ...img, perSheet: Math.max(1, (Number(img.perSheet) || 1) - 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Minus className="h-4 w-4" /></button>
+                        <input type="number" min="1" max={imgProduct.cols * imgProduct.rows} className={`${inputCls} text-center`} value={img.perSheet}
+                          onChange={(e) => setImg({ ...img, perSheet: Math.min(imgProduct.cols * imgProduct.rows, Math.max(1, parseInt(e.target.value, 10) || 1)) })} />
+                        <button type="button" aria-label="বেশি করুন" onClick={() => setImg({ ...img, perSheet: Math.min(imgProduct.cols * imgProduct.rows, (Number(img.perSheet) || 1) + 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Plus className="h-4 w-4" /></button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="imgStart">শুরু কোথা থেকে</label>
+                      <select id="imgStart" className={inputCls} value={img.start} onChange={(e) => setImg({ ...img, start: e.target.value })}>
+                        <option value="top-left">উপরে-বামে</option>
+                        <option value="top-centre">উপরে-মাঝখানে</option>
+                        <option value="centre">মাঝখানে</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div><span className="label">রং</span><Seg value={img.colorMode} onChange={(v) => setImg({ ...img, colorMode: v })} options={[['color', 'রঙিন'], ['bw', 'সাদা-কালো']]} /></div>
+                  <div>
+                    <label className="label" htmlFor="imgSheets">{imgProduct.kind === 'sheet' ? 'কয়টা শিট' : 'কয়টা প্রিন্ট'}</label>
+                    <input id="imgSheets" type="number" min="1" max="999" className={inputCls} value={img.sheets} onChange={(e) => setImg({ ...img, sheets: e.target.value })} />
+                  </div>
+                </div>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div><span className="label">রং</span><Seg value={img.colorMode} onChange={(v) => setImg({ ...img, colorMode: v })} options={[['color', 'রঙিন'], ['bw', 'সাদা-কালো']]} /></div>
-                <div><label className="label" htmlFor="imgCopies">কয়টা প্রিন্ট</label><input id="imgCopies" type="number" min="1" max="999" className={inputCls} value={img.copies} onChange={(e) => setImg({ ...img, copies: e.target.value })} /></div>
+
+              {/* Step 3: preview */}
+              <div>
+                <h3 className="flex items-center justify-center gap-2.5 text-[15px] font-extrabold text-teal-950">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-teal-600 text-sm font-extrabold text-white">৩</span>
+                  Preview
+                </h3>
+                <p className="mt-1.5 text-center text-xs font-semibold text-slate-400">শিটে ঠিক এভাবেই ছবিগুলো বসবে।</p>
+                <div className="mt-3 rounded-3xl border border-teal-900/10 bg-teal-50/50 p-4">
+                  <div
+                    className="relative mx-auto w-full bg-white shadow-lg"
+                    style={{ aspectRatio: `${imgProduct.sheetMm[0]} / ${imgProduct.sheetMm[1]}`, maxWidth: imgProduct.sheetMm[0] >= imgProduct.sheetMm[1] ? 520 : 300 }}
+                  >
+                    {imgPreview && imgCells.map(([col, row], i) => (
+                      <div
+                        key={i}
+                        className="absolute overflow-hidden ring-1 ring-slate-900/10"
+                        style={{
+                          left: `${(col * imgProduct.cellMm[0] / imgProduct.sheetMm[0]) * 100}%`,
+                          top: `${(row * imgProduct.cellMm[1] / imgProduct.sheetMm[1]) * 100}%`,
+                          width: `${(imgProduct.cellMm[0] / imgProduct.sheetMm[0]) * 100}%`,
+                          height: `${(imgProduct.cellMm[1] / imgProduct.sheetMm[1]) * 100}%`,
+                          background: img.bg,
+                        }}
+                      >
+                        <img src={imgPreview} alt="" style={photoImgStyle} draggable={false} />
+                      </div>
+                    ))}
+                    {!imgPreview && (
+                      <div className="grid h-full place-items-center px-6 text-center">
+                        <p className="text-sm font-bold text-slate-400">
+                          <ImageIcon className="mx-auto mb-2 h-8 w-8 text-teal-300" />
+                          ছবি যোগ করলে এখানে শিটের preview দেখা যাবে
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <p className="mt-3 text-center text-[11px] font-bold text-slate-400">
+                    শিট: {imgProduct.sheetMm[0]}×{imgProduct.sheetMm[1]} মিমি · প্রতি শিটে {imgProduct.kind === 'sheet' ? img.perSheet : 1}টি ছবি
+                  </p>
+                </div>
               </div>
-              <p className="rounded-2xl bg-teal-50 px-4 py-3 text-xs font-semibold leading-relaxed text-teal-900">
-                একই ছবি বারবার ছাপতে কপি বাড়ান — passport size sheet, group photo ইত্যাদির জন্য দোকানের studio tools dashboard থেকে ব্যবহার করা যাবে।
-              </p>
             </>
           )}
 

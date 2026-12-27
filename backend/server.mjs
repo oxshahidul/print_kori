@@ -19,8 +19,9 @@ const MAX_BODY = 40 * 1024 * 1024; // 40 MB (base64 PDF)
 const DEFAULT_PRICING = {
   a4bw: 2, a4color: 10, a3bw: 5, a3color: 20, duplexDiscount: 5,
   photoR4: 15, photoR5: 25, photoR6: 35, photoR8: 60, photoA4: 40, photoA3: 80,
+  passportSheet: 60, stampSheet: 50,
 };
-const PHOTO_PAPERS = ['4R', '5R', '6R', '8R', 'A4', 'A3'];
+const PHOTO_PAPERS = ['4R', '5R', '6R', '8R', 'A4', 'A3', 'PASSPORT', 'STAMP'];
 
 let store = { users: [], shops: [], sessions: {}, devices: [], printers: [], orders: [], pairingCodes: [], subscriptionClaims: [] };
 
@@ -127,7 +128,7 @@ async function countPdfPages(buffer) {
 function calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType = 'pdf' }) {
   const p = { ...DEFAULT_PRICING, ...(shop.pricing || {}) };
   if (orderType === 'image') {
-    const key = { '4R': 'photoR4', '5R': 'photoR5', '6R': 'photoR6', '8R': 'photoR8', A4: 'photoA4', A3: 'photoA3' }[paperSize] || 'photoA4';
+    const key = { PASSPORT: 'passportSheet', STAMP: 'stampSheet', '4R': 'photoR4', '5R': 'photoR5', '6R': 'photoR6', '8R': 'photoR8', A4: 'photoA4', A3: 'photoA3' }[paperSize] || 'photoA4';
     const rate = Number(p[key]) || DEFAULT_PRICING[key];
     return { rate, printedSides: copies, discount: 0, total: Math.round(rate * copies * 100) / 100 };
   }

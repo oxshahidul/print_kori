@@ -883,8 +883,9 @@ export default function DashboardPage() {
                   </div>
                   <h3 className="font-bengali-head mt-7 text-[15px] text-slate-800">ছবি প্রিন্টের দাম (৳ / প্রতি প্রিন্ট)</h3>
                   <p className="mt-1 text-xs font-semibold text-slate-400">Customer ছবি order এ এই দামেই হিসাব হবে। সার্টিফিকেট ডকুমেন্ট রেটে (A4/A3 × রঙিন/সাদা-কালো × কপি) হিসাব হয়।</p>
-                  <div className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
                     {[
+                      ['passportSheet', 'পাসপোর্ট শিট'], ['stampSheet', 'স্ট্যাম্প শিট'],
                       ['photoR4', '4R ছবি'], ['photoR5', '5R ছবি'], ['photoR6', '6R ছবি'],
                       ['photoR8', '8R ছবি'], ['photoA4', 'A4 ছবি'], ['photoA3', 'A3 ছবি'],
                     ].map(([k, label]) => (
