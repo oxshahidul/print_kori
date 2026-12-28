@@ -381,7 +381,7 @@ async function handleApi(req, res, url) {
   }
 
   // ----- Agent (device) -----
-  if (method === 'GET' && p === '/api/agent/download') {
+  if ((method === 'GET' || method === 'HEAD') && p === '/api/agent/download') {
     // Serve the built desktop app (PrintKori-Agent.exe). Build it with:
     //   cd agent-desktop && npm install && npm run build:win
     // The exe then lives in agent-desktop/dist/ (or drop it in agent-download/).
@@ -410,6 +410,7 @@ async function handleApi(req, res, url) {
     res.setHeader('Content-Disposition', 'attachment; filename="PrintKori-Agent.exe"');
     res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Access-Control-Allow-Origin', '*');
+    if (method === 'HEAD') return res.end();
     return fsSync.createReadStream(exePath).pipe(res);
   }
   if (method === 'POST' && p === '/api/agent/pair') {

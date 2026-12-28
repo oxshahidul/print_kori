@@ -123,7 +123,7 @@ export default function LoginPage() {
           </p>
         </div>
         <p className="mt-4 text-center text-xs font-bold text-slate-500">
-          Owner tools (photo/certificate/editor) আগের মতোই — <Link to="/desk" className="text-brand underline underline-offset-2">Desk</Link> থেকে খুলতে পারবেন login ছাড়াই।
+          Owner tools (photo/certificate/editor) আগের মতোই — <Link to="/photos" className="text-brand underline underline-offset-2">Photo Studio</Link> বা <Link to="/documents" className="text-brand underline underline-offset-2">Documents</Link> থেকে খুলতে পারবেন।
         </p>
       </div>
     </div>

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { AlertCircle, Loader2, Printer, RefreshCw } from 'lucide-react';
 import Layout from './components/Layout';
-import HomePage from './pages/HomePage';
 import PrintPage from './pages/PrintPage';
 import PhotoPrintPage from './pages/PhotoPrintPage';
 import GroupPhotoPage from './pages/GroupPhotoPage';
@@ -11,7 +10,6 @@ import EditorPage from './pages/EditorPage';
 import DocumentEditorPage from './pages/DocumentEditorPage';
 import OrdersPage from './pages/OrdersPage';
 import PrintSheetPage from './pages/PrintSheetPage';
-import AdminPage from './pages/AdminPage';
 import NotFoundPage from './pages/NotFoundPage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
@@ -85,7 +83,6 @@ export default function App() {
         <Route path="/print-sheet" element={<PrintSheetPage />} />
         <Route element={<Layout />}>
           <Route path="/" element={<LandingPage />} />
-          <Route path="/desk" element={<HomePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/s/:slug" element={<CustomerOrderPage />} />
@@ -99,7 +96,6 @@ export default function App() {
           <Route path="/document-editor" element={<DocumentEditorPage />} />
           <Route path="/certificates" element={<CertificatePage />} />
           <Route path="/orders" element={<OrdersPage />} />
-          <Route path="/admin" element={<AdminPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

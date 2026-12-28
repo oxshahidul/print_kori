@@ -5,9 +5,7 @@ import {
   Brush,
   Camera,
   Files,
-  Home,
   LayoutDashboard,
-  Lock,
   Menu,
   QrCode,
   ReceiptText,
@@ -20,7 +18,6 @@ import LanguageToggle from './LanguageToggle';
 import { useApp } from '../context/AppContext';
 
 const NAV_ITEMS = [
-  { to: '/desk', label: 'Studio', icon: Home, end: true },
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/documents', label: 'Documents', icon: Files },
   { to: '/photos', label: 'Photos', icon: Camera },
@@ -119,7 +116,7 @@ export default function Layout() {
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/85 backdrop-blur-xl">
         <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-          <Link to="/desk" className="rounded-xl" aria-label="PrintKori desk home">
+          <Link to="/" className="rounded-xl" aria-label="PrintKori home">
             <Logo />
           </Link>
 
@@ -147,21 +144,6 @@ export default function Layout() {
             >
               <QrCode className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
-
-            <NavLink
-              to="/admin"
-              className={({ isActive }) =>
-                [
-                  'hidden items-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-all duration-200 sm:inline-flex xl:px-3.5 xl:text-sm',
-                  isActive
-                    ? 'bg-slate-900 text-white shadow-lg shadow-slate-900/15'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700',
-                ].join(' ')
-              }
-            >
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              Admin
-            </NavLink>
 
             <button
               type="button"
@@ -192,21 +174,6 @@ export default function Layout() {
                   )}
                 </span>
               ))}
-              <NavLink
-                to="/admin"
-                onClick={() => setMenuOpen(false)}
-                className={({ isActive }) =>
-                  [
-                    'mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition',
-                    isActive
-                      ? 'bg-slate-900 text-white'
-                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50',
-                  ].join(' ')
-                }
-              >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                Private admin dashboard
-              </NavLink>
             </nav>
           </div>
         )}
@@ -229,11 +196,6 @@ export default function Layout() {
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">Explore</p>
             <ul className="mt-3 space-y-2 text-sm font-medium text-slate-600">
-              <li>
-                <Link to="/desk" className="transition hover:text-blue-600">
-                  Home &amp; upload
-                </Link>
-              </li>
               <li>
                 <Link to="/dashboard" className="transition hover:text-blue-600">
                   PrintKori dashboard
@@ -267,11 +229,6 @@ export default function Layout() {
               <li>
                 <Link to="/orders" className="transition hover:text-blue-600">
                   Print orders
-                </Link>
-              </li>
-              <li>
-                <Link to="/admin" className="transition hover:text-blue-600">
-                  Admin dashboard
                 </Link>
               </li>
             </ul>
