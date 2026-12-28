@@ -382,13 +382,35 @@ async function handleApi(req, res, url) {
 
   // ----- Agent (device) -----
   if (method === 'GET' && p === '/api/agent/download') {
-    const agentPath = path.join(ROOT, 'agent', 'printkori-agent.mjs');
-    const data = await fs.readFile(agentPath);
+    // Serve the built desktop app (PrintKori-Agent.exe). Build it with:
+    //   cd agent-desktop && npm install && npm run build:win
+    // The exe then lives in agent-desktop/dist/ (or drop it in agent-download/).
+    const candidates = [
+      process.env.AGENT_EXE_PATH || '',
+      path.join(ROOT, 'agent-download', 'PrintKori-Agent.exe'),
+      path.join(ROOT, 'agent-desktop', 'dist', 'PrintKori-Agent.exe'),
+    ].filter(Boolean);
+    let exePath = candidates.find((c) => fsSync.existsSync(c)) || '';
+    if (!exePath) {
+      const distDir = path.join(ROOT, 'agent-desktop', 'dist');
+      try {
+        const found = (await fs.readdir(distDir)).find((f) => f.toLowerCase().endsWith('.exe'));
+        if (found) exePath = path.join(distDir, found);
+      } catch { /* no build yet */ }
+    }
+    if (!exePath) {
+      return sendJson(res, 404, {
+        ok: false,
+        error: 'Agent app (exe) এখনো build হয়নি। Server এ agent-desktop ফোল্ডারে `npm install && npm run build:win` চালিয়ে exe তৈরি করুন, অথবা তৈরি exe টি agent-download/ ফোল্ডারে রাখুন।',
+      });
+    }
+    const stat = await fs.stat(exePath);
     res.statusCode = 200;
-    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="printkori-agent.mjs"');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'attachment; filename="PrintKori-Agent.exe"');
+    res.setHeader('Content-Length', String(stat.size));
     res.setHeader('Access-Control-Allow-Origin', '*');
-    return res.end(data);
+    return fsSync.createReadStream(exePath).pipe(res);
   }
   if (method === 'POST' && p === '/api/agent/pair') {
     const b = await readBody(req);

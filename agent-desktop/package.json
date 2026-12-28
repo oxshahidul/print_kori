@@ -9,14 +9,43 @@
     "node": ">=18"
   },
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build:win": "electron-builder --win portable"
   },
   "dependencies": {
     "pdf-to-printer": "^5.8.1",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^33.4.11"
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.printkori.agent",
+    "productName": "PrintKori-Agent",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**",
+      "renderer/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/node_modules/pdf-to-printer/**"
+    ],
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "PrintKori-Agent.exe"
+    }
   },
   "allowScripts": {
     "electron@33.4.11": true

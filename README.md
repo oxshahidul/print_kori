@@ -12,6 +12,11 @@ npm.cmd run dev      # frontend http://localhost:5173 (Vite proxies /api -> 8787
 npm.cmd run agent    # Windows print agent (CLI) — add --code <pairing-code> [--dry-run] (agent/printkori-agent.mjs)
 # …or the desktop agent window (pairing screen + live device/printer status + per-job QR):
 #   cd agent-desktop && npm install && npm start
+# Build the downloadable app (PrintKori-Agent.exe, unsigned portable):
+#   cd agent-desktop && npm run build:win
+# Dashboard → Devices → "এজেন্ট ডাউনলোড" serves that exe from agent-desktop/dist/
+# (or drop a built exe into agent-download/ on the server). Windows may show a
+# SmartScreen warning for the unsigned download — choose "More info → Run anyway".
 ```
 
 Flow:
