@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Award, Camera, ChevronLeft, ChevronRight, Coins, Eye, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
+  Award, Camera, Coins, Eye, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
 } from 'lucide-react';
 import CertificateArtwork from '../components/CertificateArtwork';
-import PdfPageView from '../components/PdfPageView';
+import ScrollablePdfPreview from '../components/ScrollablePdfPreview';
 import { autoFramePhoto } from '../lib/faceFrame';
 import { CERTIFICATE_THEME_LIST, getCertificatePageSpec } from '../lib/certificates';
 import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
@@ -108,7 +108,6 @@ export default function CustomerOrderPage() {
   const [docPrepared, setDocPrepared] = useState(null);
   const [docBusy, setDocBusy] = useState(false);
   const [docError, setDocError] = useState('');
-  const [previewPage, setPreviewPage] = useState(1);
   const [imgFile, setImgFile] = useState(null);
   const [imgPreview, setImgPreview] = useState('');
   const [imgEl, setImgEl] = useState(null);
@@ -201,7 +200,6 @@ export default function CustomerOrderPage() {
     setPdfFile(file || null);
     setDocPrepared(null);
     setDocError('');
-    setPreviewPage(1);
     if (!file) return;
     if (file.size > 30 * 1024 * 1024) { setDocError('File 30 MB এর বড়।'); return; }
     setDocBusy(true);
@@ -491,10 +489,8 @@ export default function CustomerOrderPage() {
                       {docPrepared && <span className="text-xs font-bold text-slate-400">· {docPrepared.pages} পেজ — ঠিক এটাই ছাপা হবে</span>}
                     </h3>
                     {docPrepared && docPrepared.pages > 1 && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <button type="button" aria-label="আগের পেজ" disabled={previewPage <= 1} onClick={() => setPreviewPage((p) => Math.max(1, p - 1))} className="grid h-8 w-8 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
-                        <span className="min-w-16 text-center text-xs font-extrabold text-slate-600">পেজ {previewPage} / {docPrepared.pages}</span>
-                        <button type="button" aria-label="পরের পেজ" disabled={previewPage >= docPrepared.pages} onClick={() => setPreviewPage((p) => Math.min(docPrepared.pages, p + 1))} className="grid h-8 w-8 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-1 text-[11px] font-extrabold text-teal-800">
+                        ↕ scroll করে সব পেজ দেখুন
                       </span>
                     )}
                   </div>
@@ -509,8 +505,8 @@ export default function CustomerOrderPage() {
                   )}
                   {docPrepared && !docBusy && (
                     <>
-                      <div className="mx-auto mt-3 max-w-sm overflow-hidden rounded-xl shadow-md ring-1 ring-slate-900/10">
-                        <PdfPageView blob={docPrepared.blob} pageNumber={previewPage} />
+                      <div className="mx-auto mt-3 max-w-sm">
+                        <ScrollablePdfPreview blob={docPrepared.blob} />
                       </div>
                       {docPrepared.convertedFrom && (
                         <p className="mt-3 text-center text-[11px] font-bold text-slate-400">
