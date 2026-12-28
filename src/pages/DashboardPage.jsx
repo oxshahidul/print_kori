@@ -181,7 +181,14 @@ export default function DashboardPage() {
 
   function printPoster() {
     document.body.classList.add('printing-poster');
-    setTimeout(() => { window.print(); document.body.classList.remove('printing-poster'); }, 50);
+    const cleanup = () => document.body.classList.remove('printing-poster');
+    window.addEventListener('afterprint', cleanup, { once: true });
+    // Let styles/layout settle, then print; afterprint cleans up when the
+    // dialog closes (with a delayed fallback for browsers that return early).
+    setTimeout(() => {
+      window.print();
+      setTimeout(cleanup, 1500);
+    }, 80);
   }
   function copyText(text, note = 'Copy হয়েছে ✓') {
     navigator.clipboard?.writeText(text).then(() => setMsg(note)).catch(() => setMsg(text));

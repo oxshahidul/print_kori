@@ -750,9 +750,20 @@ input[type='range'] {
 
 /* QR poster printing (dashboard) */
 @media print {
+  /* The legacy print stylesheet hides #root entirely (body > *:not(.print-root));
+     the poster lives inside #root, so it must be un-hidden for poster printing. */
+  body.printing-poster > #root { display: block !important; }
+  body.printing-poster > *:not(#root) { display: none !important; }
   body.printing-poster #root * { visibility: hidden; }
   body.printing-poster #qr-poster, body.printing-poster #qr-poster * { visibility: visible; }
-  body.printing-poster #qr-poster { position: fixed; inset: 24px auto auto 50%; transform: translateX(-50%); box-shadow: none; }
+  body.printing-poster #qr-poster {
+    position: fixed;
+    inset: 24px auto auto 50%;
+    transform: translateX(-50%);
+    box-shadow: none;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
