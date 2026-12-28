@@ -165,7 +165,7 @@ export default function CustomerOrderPage() {
   const baseImgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
   // Passport/stamp sheets can be laid out on a 4R sheet or a full A4 sheet.
   const imgProduct = baseImgProduct.kind === 'sheet' && img.sheetPaper === 'A4'
-    ? { ...baseImgProduct, sheetMm: [297, 210], cols: 99, rows: 99, rateKey: baseImgProduct.rateKeyA4, def: baseImgProduct.defA4 }
+    ? { ...baseImgProduct, sheetMm: [210, 297], cols: 99, rows: 99, rateKey: baseImgProduct.rateKeyA4, def: baseImgProduct.defA4 }
     : baseImgProduct;
   const imgGrid = sheetGrid(imgProduct);
   const imgCells = sheetPlacements(imgProduct, imgProduct.kind === 'sheet' ? img.perSheet : 1, img.start);
@@ -222,8 +222,17 @@ export default function CustomerOrderPage() {
       const [cw, ch] = imgProduct.cellMm;
       const frame = await autoFramePhoto(imgFile, cw, ch);
       if (frame.detected) {
-        setImg((prev) => ({ ...prev, zoom: frame.zoom, posX: frame.posX, posY: frame.posY }));
-        setFaceMsg('মুখ অনুযায়ী সাজানো হয়েছে ✓');
+        // Cap the auto zoom (detected tiny faces otherwise zoom 3-4x and crop
+        // the head off) and keep positions away from the extreme edges.
+        const zoomCap = imgProduct.kind === 'sheet' ? 2 : 1.4;
+        const clampPos = (v) => Math.min(88, Math.max(12, Math.round(v) || 50));
+        setImg((prev) => ({
+          ...prev,
+          zoom: Math.min(Math.max(1, frame.zoom || 1), zoomCap),
+          posX: clampPos(frame.posX),
+          posY: clampPos(frame.posY),
+        }));
+        setFaceMsg('মুখ অনুযায়ী সাজানো হয়েছে ✓ — প্রয়োজনে Zoom/drag করে ঠিক করে নিন।');
       } else {
         setFaceMsg('মুখ পাওয়া যায়নি — ছবিটা drag করে/zoom দিয়ে নিজে সাজান।');
       }
@@ -563,7 +572,7 @@ export default function CustomerOrderPage() {
                     </div>
                     <div className="min-w-0">
                       <p className="text-sm font-extrabold text-teal-950">
-                        {imgProduct.cellMm[0]}×{imgProduct.cellMm[1]} মিমি · 300 DPI তে ছাপা হবে
+                        {imgProduct.cellMm[0]}×{imgProduct.cellMm[1]} মিমি ({(imgProduct.cellMm[0] / 25.4).toFixed(2)}×{(imgProduct.cellMm[1] / 25.4).toFixed(2)} in) · 300 DPI তে ছাপা হবে
                       </p>
                       <div className="mt-3 flex items-center gap-3">
                         <span className="text-xs font-extrabold text-slate-500">Zoom</span>
@@ -637,10 +646,10 @@ export default function CustomerOrderPage() {
                       value={img.sheetPaper}
                       onChange={(v) => {
                         const bp = PHOTO_PRODUCTS_UI.find((x) => x.key === img.product) || PHOTO_PRODUCTS_UI[0];
-                        const np = v === 'A4' ? { ...bp, sheetMm: [297, 210], cols: 99, rows: 99 } : bp;
+                        const np = v === 'A4' ? { ...bp, sheetMm: [210, 297], cols: 99, rows: 99 } : bp;
                         setImg((prev) => ({ ...prev, sheetPaper: v, perSheet: Math.min(prev.perSheet || 1, sheetGrid(np).max) }));
                       }}
-                      options={[['4R', '4R শিট · 152×102'], ['A4', 'A4 শিট · 297×210']]}
+                      options={[['4R', '4R শিট · 152×102'], ['A4', 'A4 শিট · 210×297']]}
                     />
                     <p className="mt-1.5 text-[11px] font-bold text-teal-800">এই শিটে {formatTaka(rateForProduct(imgProduct))}/শিট · সর্বোচ্চ {imgGrid.max}টি ছবি বসবে</p>
                   </div>
@@ -712,8 +721,10 @@ export default function CustomerOrderPage() {
                       </div>
                     )}
                   </div>
-                  <p className="mt-3 text-center text-[11px] font-bold text-slate-400">
-                    শিট: {imgProduct.sheetMm[0]}×{imgProduct.sheetMm[1]} মিমি · প্রতি শিটে {imgProduct.kind === 'sheet' ? img.perSheet : 1}টি ছবি
+                  <p className="mt-3 text-center text-[11px] font-bold leading-relaxed text-slate-400">
+                    শিট: {imgProduct.sheetMm[0]}×{imgProduct.sheetMm[1]} মিমি ({(imgProduct.sheetMm[0] / 25.4).toFixed(2)}×{(imgProduct.sheetMm[1] / 25.4).toFixed(2)} in)
+                    {' · '}প্রতি ছবি: {imgProduct.cellMm[0]}×{imgProduct.cellMm[1]} মিমি ({(imgProduct.cellMm[0] / 25.4).toFixed(2)}×{(imgProduct.cellMm[1] / 25.4).toFixed(2)} in)
+                    {' · '}প্রতি শিটে {imgProduct.kind === 'sheet' ? img.perSheet : 1}টি ছবি
                   </p>
                 </div>
               </div>
