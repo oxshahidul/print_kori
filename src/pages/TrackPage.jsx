@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { CheckCircle2, Coins, Loader2, Printer } from 'lucide-react';
+import QrCodeImage from '../components/QrCodeImage';
 import { cloudApi, formatTaka, ORDER_STATUS_BN, ORDER_TYPE_BN } from '../lib/cloudApi';
 
 const FLOW = [
@@ -75,6 +76,18 @@ export default function TrackPage() {
             {o.queuePosition != null && o.status === 'QUEUED' && ` · আপনার আগে ${o.queuePosition}টা order`}
             {o.queuePosition === 0 && o.status === 'PRINTING' && ' · এখনই আপনারটা প্রিন্ট হচ্ছে'}
           </p>
+
+          {o.downloadToken && !o.fileDeleted && !['REJECTED', 'CANCELLED'].includes(o.status) && (
+            <div className="mt-5 rounded-3xl border border-teal-900/10 bg-white p-4 text-center shadow-sm">
+              <p className="font-bengali-head text-[15px] text-teal-950">ফোনে এই file টা নিন</p>
+              <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-500">
+                QR টা ফোনের ক্যামেরা দিয়ে স্ক্যান করুন — file সরাসরি ফোনে ডাউনলোড হবে। প্রিন্ট শেষ হলে privacy র জন্য file মুছে যাবে।
+              </p>
+              <div className="mx-auto mt-3 w-fit rounded-2xl border border-teal-900/10 p-2">
+                <QrCodeImage value={`${window.location.origin}/download/${o.token}/${o.downloadToken}`} size={168} pixelWidth={560} className="block h-[168px] w-[168px]" />
+              </div>
+            </div>
+          )}
 
           {o.status === 'PAYMENT_PENDING' && (
             <div className="mt-5 rounded-xl border-2 border-cmyk-m bg-cmyk-m/10 p-4 text-center">

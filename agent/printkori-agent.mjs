@@ -101,6 +101,13 @@ async function main() {
     token = result.deviceToken;
     console.log(`Paired. Device token: ${token}`);
     console.log('Eta dashboard er Devices page e save kore rakhun (production agent auto-save korbe).');
+    try {
+      const summary = await api('/api/agent/devices', { token });
+      console.log(`Devices: total ${summary.totalDevices} · online ${summary.onlineDevices} · enabled printers ${summary.enabledPrinters}`);
+      for (const d of summary.devices || []) {
+        console.log(`  - ${d.name}${d.isSelf ? ' (this computer)' : ''}: ${d.online ? 'online' : 'offline'} · printers ${d.printers.filter((p) => p.enabled).length}/${d.printers.length} ON`);
+      }
+    } catch { /* summary is best-effort */ }
   }
   console.log(`PrintKori agent running. Server: ${SERVER}  Dry-run: ${DRY_RUN}`);
   console.log('Stop korte Ctrl+C chapen.\n');

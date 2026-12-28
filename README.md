@@ -9,7 +9,9 @@ Run three terminals:
 ```powershell
 npm.cmd run server   # backend API http://localhost:8787 (backend/server.mjs, JSON store in backend/data/)
 npm.cmd run dev      # frontend http://localhost:5173 (Vite proxies /api -> 8787)
-npm.cmd run agent    # Windows print agent — add --code <pairing-code> [--dry-run] (agent/printkori-agent.mjs)
+npm.cmd run agent    # Windows print agent (CLI) — add --code <pairing-code> [--dry-run] (agent/printkori-agent.mjs)
+# …or the desktop agent window (pairing screen + live device/printer status + per-job QR):
+#   cd agent-desktop && npm install && npm start
 ```
 
 Flow:

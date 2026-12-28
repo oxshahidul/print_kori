@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="bn">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>PrintKori Agent</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="logo-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 9V3h12v6" /><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" /><rect x="6" y="14" width="12" height="8" rx="1" />
+        </svg>
+      </div>
+      <div class="app-title">
+        <strong>PrintKori</strong>
+        <span>প্রিন্ট এজেন্ট</span>
+      </div>
+      <span id="connDot" class="conn-dot offline" title="সংযোগ অবস্থা"></span>
+    </header>
+
+    <!-- Pairing view -->
+    <main id="pairView" class="view">
+      <h1>দোকানের সাথে যুক্ত করুন</h1>
+      <p class="muted">একবার যুক্ত করলেই অর্ডারগুলো এই কম্পিউটারের প্রিন্টারে নিজে থেকে প্রিন্ট হবে।</p>
+
+      <ol class="steps">
+        <li><span>১</span> ড্যাশবোর্ডের ডিভাইস পেজ খুলুন</li>
+        <li><span>২</span> “কম্পিউটার যুক্ত করুন” বাটনে চাপুন</li>
+        <li><span>৩</span> দেখানো কোডটি নিচে লিখুন</li>
+      </ol>
+
+      <label class="field-label" for="serverInput">সার্ভার ঠিকানা</label>
+      <input id="serverInput" class="server-input" type="text" spellcheck="false" />
+
+      <label class="field-label" for="codeInput">পেয়ারিং কোড</label>
+      <input id="codeInput" class="code-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="123456" maxlength="6" />
+
+      <p id="pairError" class="error-box" hidden></p>
+
+      <div class="actions">
+        <button id="dashboardBtn" type="button" class="btn outline">ড্যাশবোর্ড খুলুন</button>
+        <button id="pairBtn" type="button" class="btn primary">যুক্ত করুন</button>
+      </div>
+    </main>
+
+    <!-- Connected status view -->
+    <main id="statusView" class="view" hidden>
+      <div class="status-head">
+        <h1>যুক্ত আছেন ✓</h1>
+        <span id="dryRunBadge" class="dry-badge" hidden>DRY-RUN · আসল প্রিন্ট হবে না</span>
+      </div>
+      <p class="muted" id="serverLine"></p>
+
+      <section class="stats">
+        <div class="stat"><strong id="statTotal">–</strong><span>মোট ডিভাইস</span></div>
+        <div class="stat"><strong id="statOnline">–</strong><span>এখন অনলাইন</span></div>
+        <div class="stat"><strong id="statPrinters">–</strong><span>চালু প্রিন্টার</span></div>
+      </section>
+
+      <section id="jobCard" class="job-card" hidden>
+        <h2>এখন প্রিন্ট হচ্ছে</h2>
+        <p id="jobMeta" class="job-meta"></p>
+        <div class="job-qr-wrap">
+          <img id="jobQr" alt="এই file এর QR কোড" />
+        </div>
+        <p class="job-note">গ্রাহক এই QR স্ক্যান করে file টা ফোনে নিতে পারবে।</p>
+      </section>
+
+      <section>
+        <h2 class="section-title">ডিভাইসসমূহ</h2>
+        <ul id="deviceList" class="list"></ul>
+      </section>
+
+      <section>
+        <h2 class="section-title">এই কম্পিউটারের প্রিন্টার</h2>
+        <ul id="printerList" class="list"></ul>
+      </section>
+
+      <p id="statusError" class="error-box" hidden></p>
+
+      <div class="actions">
+        <button id="dashboardBtn2" type="button" class="btn outline">ড্যাশবোর্ড খুলুন</button>
+        <button id="disconnectBtn" type="button" class="btn danger">সংযোগ ছিন্ন করুন</button>
+      </div>
+    </main>
+
+    <script src="renderer.js"></script>
+  </body>
+</html>

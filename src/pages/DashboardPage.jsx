@@ -543,6 +543,19 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              <div className="mt-5 grid grid-cols-3 gap-3">
+                {[
+                  ['মোট ডিভাইস', String(devices.length)],
+                  ['এখন অনলাইন', String(devices.filter((d) => Date.now() - new Date(d.lastSeenAt).getTime() < 90000).length)],
+                  ['চালু প্রিন্টার', `${printers.filter((p) => p.enabled).length} / ${printers.length}`],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-xl border border-slate-200 bg-white p-3.5 text-center shadow-sm">
+                    <p className="font-bengali-head text-xl leading-none text-teal-900">{value}</p>
+                    <p className="mt-1.5 text-[11px] font-bold text-slate-400">{label}</p>
+                  </div>
+                ))}
+              </div>
+
               {pairCode && (
                 <div className="mt-5 rounded-xl border-2 border-dashed border-brand/50 bg-blue-50/60 p-5">
                   <p className="text-sm font-extrabold">Pairing code: <span className="font-mono text-2xl tracking-[0.3em] text-brand">{pairCode.code}</span></p>

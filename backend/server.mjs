@@ -323,7 +323,7 @@ async function handleApi(req, res, url) {
     const filePath = path.join(UPLOAD_DIR, `${orderId}.pdf`);
     await fs.writeFile(filePath, buffer);
     const order = {
-      id: orderId, token: orderToken(), shopId: shop.id,
+      id: orderId, token: orderToken(), downloadToken: crypto.randomBytes(16).toString('hex'), shopId: shop.id,
       customerName: String(b.customerName || '').trim(), mobile: String(b.mobile || '').trim(),
       fileName: String(b.fileName || 'document.pdf'), filePath, fileSize: buffer.length, fileDeletedAt: null,
       orderType, certificate, sheetPaper,
@@ -364,6 +364,22 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, order: publicOrder(order) });
   }
 
+  // Public file download via QR (customer scans with phone camera).
+  const downloadMatch = p.match(/^\/api\/download\/([^/]+)\/([^/]+)$/) || p.match(/^\/download\/([^/]+)\/([^/]+)$/);
+  if (downloadMatch && method === 'GET') {
+    const order = store.orders.find((o) => o.token === downloadMatch[1] && o.downloadToken === downloadMatch[2]);
+    if (!order) throw err('File পাওয়া যায়নি। QR টি ঠিকমতো স্ক্যান হয়েছে কিনা দেখুন।', 404);
+    if (order.fileDeletedAt || !order.filePath) {
+      return sendJson(res, 410, { ok: false, error: 'এই file টি প্রিন্টের পর মুছে ফেলা হয়েছে (privacy)।' });
+    }
+    const data = await fs.readFile(order.filePath);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${order.fileName.replace(/"/g, '')}"`);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.end(data);
+  }
+
   // ----- Agent (device) -----
   if (method === 'GET' && p === '/api/agent/download') {
     const agentPath = path.join(ROOT, 'agent', 'printkori-agent.mjs');
@@ -402,6 +418,26 @@ async function handleApi(req, res, url) {
     return store.devices.find((d) => d.tokenHash === sha256(token)) || null;
   };
   if (p.startsWith('/api/agent/') && method !== 'POST') { /* GET handled below */ }
+  if (method === 'GET' && p === '/api/agent/devices') {
+    const device = agentAuth(req);
+    if (!device) throw err('Agent token ভুল।', 401);
+    device.lastSeenAt = now();
+    const devices = store.devices.filter((d) => d.shopId === device.shopId).map((d) => ({
+      id: d.id, name: d.name, lastSeenAt: d.lastSeenAt,
+      online: Date.now() - new Date(d.lastSeenAt).getTime() < 120000,
+      isSelf: d.id === device.id,
+      printers: store.printers.filter((pr) => pr.deviceId === d.id).map((pr) => ({
+        id: pr.id, name: pr.name, enabled: pr.enabled, offline: Boolean(pr.offline), isColor: Boolean(pr.isColor),
+      })),
+    }));
+    saveStore();
+    return sendJson(res, 200, {
+      ok: true, devices,
+      totalDevices: devices.length,
+      onlineDevices: devices.filter((d) => d.online).length,
+      enabledPrinters: devices.reduce((s, d) => s + d.printers.filter((pr) => pr.enabled).length, 0),
+    });
+  }
   if (method === 'POST' && p === '/api/agent/heartbeat') {
     const device = agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
@@ -600,7 +636,7 @@ setInterval(() => { cleanupOldFiles().catch(() => {}); }, 3600 * 1000);
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
-    if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
+    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/download/')) await handleApi(req, res, url);
     else if (req.method === 'GET') await serveStatic(req, res, url);
     else sendJson(res, 404, { ok: false, error: 'Not found' });
   } catch (e) {
