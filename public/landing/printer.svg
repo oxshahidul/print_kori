@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 590" role="img" aria-label="ফোন থেকে ফাইল উড়ে এসে প্রিন্টারে ছাপা হচ্ছে">
+<style>
+/* পুরো লুপের সময় বদলাতে --t বদলান */
+.pa{--t:6.5s;stroke:#06302b;stroke-width:6;stroke-linejoin:round;stroke-linecap:round}
+.pa .n{stroke:none}.pa .f{fill:none}
+.pa text{stroke:none;fill:#99f6e4;font:700 16px "Hind Siliguri","Noto Sans Bengali","Nirmala UI",sans-serif;text-anchor:middle}
+.pa g{transform-box:view-box}
+.fly,.plane,.s1,.s2,.blank{opacity:0}
+@media (prefers-reduced-motion:no-preference){
+.pa *{animation-duration:var(--t);animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+.phone{transform-origin:92px 210px;animation-name:tap}
+.doc{animation-name:doc}
+.plane{animation-name:plane}
+.blank{animation-name:blank;animation-timing-function:ease-in}
+.body{transform-origin:350px 430px;animation-name:shake}
+.head{animation-name:head}
+.out{animation-name:out;animation-timing-function:linear}
+.fly{transform-origin:350px 440px;animation-name:fly}
+.pop{transform-origin:350px 420px;animation-name:pop}
+.s1{animation-name:s1}.s2{animation-name:s2}.s3{animation-name:s3}
+.led{animation-name:led}
+.pa .s1,.pa .s2,.pa .s3,.pa .led{animation-timing-function:step-end}
+}
+@keyframes tap{0%,3%,14%,100%{transform:none}7%{transform:scale(.94) rotate(-3deg)}10%{transform:scale(1.04) rotate(2deg)}}
+@keyframes doc{0%,6%{opacity:1;transform:none}9%,86%{opacity:0;transform:translate(14px,-16px)}87%{opacity:0;transform:translateY(24px)}94%,100%{opacity:1;transform:none}}
+@keyframes plane{0%,7%{opacity:0;transform:translate(92px,190px) rotate(-30deg) scale(.4)}9%{opacity:1}13%{transform:translate(180px,95px) rotate(-22deg)}17%{transform:translate(270px,75px) rotate(12deg)}21%{opacity:1;transform:translate(338px,150px) rotate(62deg)}24%,100%{opacity:0;transform:translate(350px,226px) rotate(80deg) scale(.5)}}
+@keyframes blank{0%,24%{opacity:1;transform:none}32%{opacity:1;transform:translateY(120px)}33%,88%{opacity:0;transform:translateY(120px)}89%{opacity:0;transform:translateY(-14px)}95%,100%{opacity:1;transform:none}}
+@keyframes shake{0%,22%,30%,70%,76%,100%{transform:none}24%{transform:scale(1.03,.95)}27%{transform:scale(.98,1.03)}34%,42%,50%,58%,66%{transform:translateX(-1.5px) rotate(-.3deg)}38%,46%,54%,62%{transform:translateX(1.5px) rotate(.3deg)}72%{transform:scale(1.02,.97)}}
+@keyframes head{0%,28%,70%,100%{transform:none}32%,40%,48%,56%,64%{transform:translateX(118px)}36%,44%,52%,60%{transform:none}}
+@keyframes out{0%,31%{opacity:1;transform:translateY(-200px)}36%{transform:translateY(-172px)}38%{transform:translateY(-168px)}43%{transform:translateY(-128px)}45%{transform:translateY(-124px)}50%{transform:translateY(-84px)}52%{transform:translateY(-80px)}57%{transform:translateY(-42px)}59%{transform:translateY(-38px)}67%{transform:none}71%{opacity:1;transform:none}71.1%,100%{opacity:0;transform:none}}
+@keyframes fly{0%,71%{opacity:0;transform:none}71.1%{opacity:1;transform:none}77%{transform:translateY(-46px) rotate(-4deg) scale(1.07)}80%,88%{opacity:1;transform:translateY(-38px) rotate(-2deg) scale(1.04)}95%{opacity:1}98%,100%{opacity:0;transform:translate(360px,-190px) rotate(24deg) scale(.8)}}
+@keyframes pop{0%,72%{opacity:0;transform:scale(.7)}76%{opacity:1}84%,100%{opacity:0;transform:scale(1.12)}}
+@keyframes s1{0%,100%{opacity:0}22%{opacity:1}31%{opacity:0}}
+@keyframes s2{0%,100%{opacity:0}31%{opacity:1}69%{opacity:0}}
+@keyframes s3{0%{opacity:0}69%{opacity:1}96%,100%{opacity:0}}
+@keyframes led{0%{fill:#f0fdf9}22%{fill:#fbbf24}69%{fill:#34d399}96%,100%{fill:#f0fdf9}}
+</style>
+<defs>
+<clipPath id="pa-in"><path d="M200 0h300v236H200z"/></clipPath>
+<clipPath id="pa-out"><path d="M220 366h260v224H220z"/></clipPath>
+<g id="pa-sheet"><path d="M246 366h208v182H246z" fill="#fffdf8"/><path class="n" d="M266 384h168v88H266z" fill="#99f6e4"/><circle class="n" cx="394" cy="412" r="15" fill="#fbbf24"/><path class="n" d="M266 472v-22l44-36 40 34 26-18 58 42z" fill="#0d9488"/><path class="f" d="M270 494h156M270 511h132M270 528h84" stroke-width="7" stroke="#94a3b8"/></g>
+</defs>
+<g class="pa">
+<ellipse class="n" cx="350" cy="548" rx="270" ry="20" fill="#06302b" opacity=".14"/>
+<path class="f" d="M128 168C170 70 310 20 346 190" stroke-width="4" stroke-dasharray="2 14" opacity=".45"/>
+
+<g class="phone"><rect x="42" y="120" width="100" height="184" rx="20" fill="#0d9488"/><rect x="54" y="140" width="76" height="132" rx="8" fill="#fffdf8"/><path d="M84 288h16"/>
+<g class="doc"><path d="M72 162h28l14 14v46H72z" fill="#fbbf24"/><path class="f" d="M82 190h20M82 204h20" stroke-width="5"/></g><path class="f" d="M74 250h36" stroke="#14b8a6" stroke-width="10"/></g>
+
+<g class="body">
+<path d="M242 236l-14-104q-2-14 12-14h220q14 0 12 14l-14 104z" fill="#14b8a6"/>
+<g clip-path="url(#pa-in)"><path d="M258 146h184v100H258z" fill="#d9f4ec"/><g class="blank"><path d="M250 132h200v116H250z" fill="#fffdf8"/></g></g>
+
+<path d="M196 444h34v22h-34zM470 444h34v22h-34z" fill="#06302b"/>
+<path d="M170 262q0-34 34-34h292q34 0 34 34v156q0 34-34 34H204q-34 0-34-34z" fill="#0f766e"/>
+<path class="n" d="M173 392h354v26q0 31-31 31H204q-31 0-31-31z" fill="#115e59"/>
+<path class="f" d="M196 246h116" stroke="#5eead4"/>
+<rect x="196" y="264" width="180" height="58" rx="12" fill="#06302b"/>
+<path class="f" d="M208 282h156" stroke="#3f7a6e" stroke-width="4"/>
+<g class="head"><rect x="206" y="274" width="38" height="34" rx="6" fill="#fbbf24" stroke-width="4"/><path class="n" d="M212 296h8v12h-8z" fill="#14b8a6"/><path class="n" d="M221 296h8v12h-8z" fill="#0f766e"/><path class="n" d="M230 296h8v12h-8z" fill="#0d9488"/></g>
+<rect x="394" y="264" width="114" height="40" rx="10" fill="#053f39"/>
+<text class="s1" x="451" y="290">ফাইল এসেছে</text><text class="s2" x="451" y="290">ছাপা হচ্ছে</text><text class="s3" x="451" y="290">তৈরি!</text>
+<circle class="led" cx="490" cy="326" r="8" fill="#34d399" stroke-width="4"/><path class="f" d="M410 326h48" stroke-width="8"/>
+<rect x="222" y="350" width="256" height="26" rx="13" fill="#06302b"/>
+</g>
+
+<path d="M230 376h240l26 150q2 14-12 14H216q-14 0-12-14z" fill="#14b8a6"/><path class="f" d="M224 520h252" stroke="#053f39"/>
+<g clip-path="url(#pa-out)"><g class="out"><use href="#pa-sheet"/></g></g>
+<g class="pop f"><path class="f" d="M214 344l-34-26M196 398l-42-4M486 344l34-26M504 398l42-4M206 460l-34 18M494 460l34 18" stroke="#fbbf24" stroke-width="10"/></g>
+<g class="fly"><use href="#pa-sheet"/></g>
+<g class="plane"><path d="M34 0L-26-26l12 26-12 26z" fill="#fbbf24"/><path class="f" d="M-14 0H30" stroke-width="4"/></g>
+</g></svg>

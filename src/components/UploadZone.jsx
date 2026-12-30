@@ -3,6 +3,7 @@ import { CloudUpload, FolderOpen, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { DOCUMENT_FORMAT_DETAILS } from '../lib/documentConverter';
+import { openPicker } from '../lib/filePicker';
 
 export default function UploadZone({ compact = false }) {
   const { uploadDocuments } = useApp();
@@ -11,10 +12,6 @@ export default function UploadZone({ compact = false }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, name: '' });
-
-  const openPicker = () => {
-    if (!busy) inputRef.current?.click();
-  };
 
   const handleFiles = async (fileList) => {
     if (busy) return;
@@ -69,6 +66,15 @@ export default function UploadZone({ compact = false }) {
     if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
   };
 
+  const openUploadPicker = () => {
+    if (busy) return;
+    void openPicker({
+      input: inputRef.current,
+      multiple: true,
+      onFiles: (files) => handleFiles(files),
+    });
+  };
+
   const percent = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
@@ -94,24 +100,25 @@ export default function UploadZone({ compact = false }) {
         aria-hidden="true"
       />
 
+      {/* Fallback input for browsers without the File System Access picker
+          (see lib/filePicker.js — that picker opens in front of the window). */}
       <input
         ref={inputRef}
         type="file"
         multiple
+        disabled={busy}
         className="sr-only"
         onChange={(event) => {
           handleFiles(event.target.files);
         }}
-        tabIndex={-1}
-        aria-hidden="true"
+        aria-label="Upload any document format: PDF, Word, Excel, PowerPoint, images, text and more"
       />
 
       <button
         type="button"
-        onClick={openPicker}
+        onClick={openUploadPicker}
         disabled={busy}
         className="group relative flex w-full cursor-pointer flex-col items-center gap-4 text-center disabled:cursor-wait sm:flex-row sm:text-left"
-        aria-label="Upload any document format: PDF, Word, Excel, PowerPoint, images, text and more"
       >
         <span
           className={`relative grid shrink-0 place-items-center rounded-2xl transition-all duration-300 ${

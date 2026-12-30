@@ -39,6 +39,7 @@ import { useApp } from '../context/AppContext';
 import { usePrint } from '../context/PrintContext';
 import { useToast } from '../context/ToastContext';
 import { blobToDataUrl, downloadBlob } from '../lib/format';
+import { openPicker, PICKER_TYPES } from '../lib/filePicker';
 import { htmlToPdf, prepareDocumentFile } from '../lib/documentConverter';
 import { stageEditorSource, takeDocumentDraft } from '../lib/editorSession';
 import { buildDocumentPrintJob } from '../lib/printJobs';
@@ -91,6 +92,16 @@ function StartScreen({ onBlank, onDoc, onUpload, busy }) {
     if (busy) return;
     const file = Array.from(event.dataTransfer?.files || [])[0];
     if (file) onUpload(file);
+  };
+
+  const openDocPicker = () => {
+    if (busy) return;
+    void openPicker({
+      input: inputRef.current,
+      onFiles: (files) => {
+        if (files[0]) onUpload(files[0]);
+      },
+    });
   };
 
   return (
@@ -158,7 +169,7 @@ function StartScreen({ onBlank, onDoc, onUpload, busy }) {
 
             <button
               type="button"
-              onClick={() => !busy && inputRef.current?.click()}
+              onClick={openDocPicker}
               onDragOver={(event) => {
                 event.preventDefault();
                 if (!busy) setDragging(true);
@@ -166,7 +177,7 @@ function StartScreen({ onBlank, onDoc, onUpload, busy }) {
               onDragLeave={() => setDragging(false)}
               onDrop={handleDrop}
               disabled={Boolean(busy)}
-              className={`mt-4 flex min-h-[176px] w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed px-5 py-7 text-center transition ${
+              className={`mt-4 flex min-h-[176px] w-full flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed px-5 py-7 text-center transition ${
                 dragging
                   ? 'border-blue-500 bg-blue-50/80'
                   : 'border-slate-300 bg-slate-50/70 hover:border-blue-400 hover:bg-blue-50/40'
@@ -188,9 +199,12 @@ function StartScreen({ onBlank, onDoc, onUpload, busy }) {
               </span>
             </button>
             <input
+              id="doc-editor-file-input"
               ref={inputRef}
               type="file"
-              className="hidden"
+              className="sr-only"
+              disabled={Boolean(busy)}
+              aria-label="Choose a file to open in the document editor"
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
@@ -1109,7 +1123,13 @@ export default function DocumentEditorPage() {
               title="Insert image"
               onClick={() => {
                 saveSelection();
-                imageInputRef.current?.click();
+                void openPicker({
+                  input: imageInputRef.current,
+                  types: PICKER_TYPES.imageAny,
+                  onFiles: (files) => {
+                    if (files[0]) handleInsertImage(files[0]);
+                  },
+                });
               }}
             >
               <ImagePlus className="h-4 w-4" aria-hidden="true" />
@@ -1148,7 +1168,7 @@ export default function DocumentEditorPage() {
         ref={imageInputRef}
         type="file"
         accept="image/*"
-        className="hidden"
+        className="sr-only"
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';

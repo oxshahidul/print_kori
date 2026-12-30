@@ -6,6 +6,8 @@ export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
 export const DEFAULT_PHOTO_PRICING = {
   passportSheet: 60,
   stampSheet: 50,
+  passportSheetA4: 120,
+  stampSheetA4: 100,
   r4: 15,
   r5: 25,
   r6: 35,
@@ -215,6 +217,42 @@ export const PHOTO_PRODUCTS = {
     paperLabel: '4R sheet · 6 × 4 in (landscape)',
     pressNote: 'Bangladesh stamp size 20 × 25 mm',
   },
+  // LOCKED A4 layouts - do not recompute or auto-flip these grids.
+  // Passport 35x45mm on A4 portrait (210x297) is exactly 6 cols x 6 rows = 36.
+  passportA4: {
+    key: 'passportA4',
+    label: 'Passport size photo sheet (A4)',
+    short: 'Passport A4 (36 copies)',
+    sizeLabel: '35 × 45 mm',
+    detail: '35 × 45 mm · 36 copies on one A4 sheet (6 × 6)',
+    rateKey: 'passportSheetA4',
+    sheetWidthMm: 210,
+    sheetHeightMm: 297,
+    cellWidthMm: 35,
+    cellHeightMm: 45,
+    cols: 6,
+    rows: 6,
+    copiesPerSheet: 36,
+    paperLabel: 'A4 sheet · 210 × 297 mm (portrait)',
+    pressNote: 'Bangladesh passport size 35 × 45 mm on A4 portrait',
+  },
+  stampA4: {
+    key: 'stampA4',
+    label: 'Stamp size photo sheet (A4)',
+    short: 'Stamp A4 (110 copies)',
+    sizeLabel: '20 × 25 mm',
+    detail: '20 × 25 mm · 110 copies on one A4 sheet (10 × 11)',
+    rateKey: 'stampSheetA4',
+    sheetWidthMm: 210,
+    sheetHeightMm: 297,
+    cellWidthMm: 20,
+    cellHeightMm: 25,
+    cols: 10,
+    rows: 11,
+    copiesPerSheet: 110,
+    paperLabel: 'A4 sheet · 210 × 297 mm (portrait)',
+    pressNote: 'Bangladesh stamp size 20 × 25 mm on A4 portrait',
+  },
   r4: {
     key: 'r4',
     label: '4R photo print',
@@ -383,6 +421,8 @@ export const MAX_PHOTOS_PER_SHEET = 100;
 const PHOTO_SHEET_BY_PRODUCT = {
   passport: 'r4',
   stamp: 'r4',
+  passportA4: 'a4',
+  stampA4: 'a4',
   r4: 'r4',
   r5: 'r5',
   r6: 'r6',
@@ -426,6 +466,7 @@ export function resolvePhotoProduct(productKey = 'passport', options = {}) {
       ...base,
       valid: true,
       custom: false,
+      isCustom: false,
       maxPerSheet,
       perSheet: clampPerSheet(options?.perSheet, maxPerSheet),
       defaultPerSheet: maxPerSheet,
@@ -440,9 +481,12 @@ export function resolvePhotoProduct(productKey = 'passport', options = {}) {
   const portrait = gridFit(sheet.widthMm, sheet.heightMm, cellWidthMm, cellHeightMm);
   const landscape = gridFit(sheet.heightMm, sheet.widthMm, cellWidthMm, cellHeightMm);
 
-  const chosen = landscape.count > portrait.count ? landscape : portrait;
-  const sheetWidthMm = landscape.count > portrait.count ? sheet.heightMm : sheet.widthMm;
-  const sheetHeightMm = landscape.count > portrait.count ? sheet.widthMm : sheet.heightMm;
+  // A4 custom sheets are portrait-locked (210x297, never flipped to landscape),
+  // so passport 35x45 stays a vertical 6x6 = 36 grid on every save/reprint.
+  const useLandscape = sheetKey !== 'a4' && landscape.count > portrait.count;
+  const chosen = useLandscape ? landscape : portrait;
+  const sheetWidthMm = useLandscape ? sheet.heightMm : sheet.widthMm;
+  const sheetHeightMm = useLandscape ? sheet.widthMm : sheet.heightMm;
   const maxCount = chosen.count;
   const valid = maxCount > 0 && maxCount <= MAX_PHOTOS_PER_SHEET;
   const maxPerSheet = valid ? maxCount : 1;
@@ -457,6 +501,7 @@ export function resolvePhotoProduct(productKey = 'passport', options = {}) {
   return {
     key: 'custom',
     custom: true,
+    isCustom: true,
     label: 'Custom size photo sheet',
     short: `Custom ${formatPhotoMm(cellWidthMm)}×${formatPhotoMm(cellHeightMm)}`,
     sizeLabel: sizeText,

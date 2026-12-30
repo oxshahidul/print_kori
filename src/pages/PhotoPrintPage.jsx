@@ -37,6 +37,7 @@ import { useApp } from '../context/AppContext';
 import { usePrint } from '../context/PrintContext';
 import { useToast } from '../context/ToastContext';
 import { stageEditorSource } from '../lib/editorSession';
+import { openPicker, pickerKeyDown, PICKER_TYPES } from '../lib/filePicker';
 import { formatBytes, formatMoney } from '../lib/format';
 import {
   PHOTO_CUSTOM_SHEETS,
@@ -504,6 +505,17 @@ export default function PhotoPrintPage() {
     if (file) handleUpload(file);
   };
 
+  const openPhotoPicker = () => {
+    if (busy) return;
+    void openPicker({
+      input: fileInputRef.current,
+      types: PICKER_TYPES.imageJpgPng,
+      onFiles: (files) => {
+        if (files[0]) handleUpload(files[0]);
+      },
+    });
+  };
+
   const requestDeletePhoto = (photo) => {
     if (photoHasActiveOrders(photo.id)) {
       toast.error(
@@ -867,18 +879,20 @@ export default function PhotoPrintPage() {
                   </p>
                 </div>
                 <input
+                  id="photo-upload-input"
                   ref={fileInputRef}
                   type="file"
                   accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                   className="sr-only"
+                  disabled={Boolean(busy)}
                   onChange={handleFileInput}
                   aria-label="Upload photo"
                 />
                 <button
                   type="button"
-                  className="btn btn-primary h-10 shrink-0 px-4 text-xs"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={openPhotoPicker}
                   disabled={Boolean(busy)}
+                  className="btn btn-primary h-10 shrink-0 px-4 text-xs"
                 >
                   {busy === 'uploading' ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -890,21 +904,21 @@ export default function PhotoPrintPage() {
               </div>
 
               <div
+                role="button"
+                tabIndex={0}
+                aria-label="Upload a photo"
+                onClick={openPhotoPicker}
+                onKeyDown={pickerKeyDown(openPhotoPicker)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDrop}
-                className="mt-4 flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-4 text-center transition hover:border-blue-300 hover:bg-blue-50/40"
+                className={`mt-4 flex flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-4 text-center transition hover:border-blue-300 hover:bg-blue-50/40 ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
               >
                 <Camera className="h-5 w-5 text-slate-400" aria-hidden="true" />
                 <p className="text-xs font-semibold text-slate-600">
-                  Drag &amp; drop a photo here, or use{' '}
-                  <button
-                    type="button"
-                    className="cursor-pointer font-bold text-blue-600 underline-offset-2 hover:underline"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={Boolean(busy)}
-                  >
-                    Upload photo
-                  </button>
+                  Drag &amp; drop a photo here, or{' '}
+                  <span className="font-bold text-blue-600 underline-offset-2 hover:underline">
+                    click to upload
+                  </span>
                 </p>
                 <p className="text-[11px] text-slate-400">
                   Best results: a clear, front-facing photo with some space around the head.
@@ -1028,7 +1042,7 @@ export default function PhotoPrintPage() {
                           {formatMoney(rate, currency)}
                         </span>
                         <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                          {key === 'custom' || item.maxPerSheet > 1 ? 'per sheet' : 'per print'}
+                          {key === 'custom' || item.maxPerSheet > 1 || item.copiesPerSheet > 1 ? 'per sheet' : 'per print'}
                         </span>
                       </span>
                     </button>

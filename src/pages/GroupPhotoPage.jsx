@@ -38,6 +38,7 @@ import { useApp } from '../context/AppContext';
 import { usePrint } from '../context/PrintContext';
 import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../lib/format';
+import { openPicker, pickerKeyDown, PICKER_TYPES } from '../lib/filePicker';
 import {
   PHOTO_CUSTOM_SHEETS,
   PHOTO_PRODUCTS,
@@ -598,6 +599,16 @@ export default function GroupPhotoPage() {
     if (files.length) handleUpload(files);
   };
 
+  const openGroupPicker = () => {
+    if (busy) return;
+    void openPicker({
+      input: fileInputRef.current,
+      multiple: true,
+      types: PICKER_TYPES.imageJpgPng,
+      onFiles: (files) => handleUpload(files),
+    });
+  };
+
   const addSlot = () => {
     if (slots.length >= maxPerSheet) {
       toast.error(
@@ -611,7 +622,7 @@ export default function GroupPhotoPage() {
       photos.find((photo) => !slots.some((slot) => slot.photoId === photo.id)) || photos[0];
     if (!pick) {
       toast.info('Upload a photo first, then add each person to the sheet.');
-      fileInputRef.current?.click();
+      openGroupPicker();
       return;
     }
     const slot = {
@@ -1113,19 +1124,21 @@ export default function GroupPhotoPage() {
                   </p>
                 </div>
                 <input
+                  id="group-photo-input"
                   ref={fileInputRef}
                   type="file"
                   accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                   multiple
                   className="sr-only"
+                  disabled={Boolean(busy)}
                   onChange={handleFileInput}
                   aria-label="Upload photos for the group sheet"
                 />
                 <button
                   type="button"
-                  className="btn btn-primary h-10 shrink-0 px-4 text-xs"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={openGroupPicker}
                   disabled={Boolean(busy)}
+                  className="btn btn-primary h-10 shrink-0 px-4 text-xs"
                 >
                   {busy === 'uploading' ? (
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1137,13 +1150,18 @@ export default function GroupPhotoPage() {
               </div>
 
               <div
-                className="mt-4 rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-center transition hover:border-blue-300 hover:bg-blue-50/40"
+                role="button"
+                tabIndex={0}
+                aria-label="Upload photos"
+                onClick={openGroupPicker}
+                onKeyDown={pickerKeyDown(openGroupPicker)}
+                className={`mt-4 block rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 px-4 py-3 text-center transition hover:border-blue-300 hover:bg-blue-50/40 ${busy ? 'cursor-wait' : 'cursor-pointer'}`}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={handleDrop}
               >
                 <p className="flex flex-wrap items-center justify-center gap-1.5 text-xs font-semibold text-slate-600">
                   <Upload className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                  Drop 2–3 photos here, or upload JPG / PNG
+                  Drop 2–3 photos here, or click to upload JPG / PNG
                 </p>
                 <p className="mt-1 text-[11px] text-slate-400">
                   You can select several files at once. Uploaded photos are added as new people while

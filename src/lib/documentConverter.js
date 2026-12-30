@@ -875,6 +875,53 @@ async function docxToHtml(file) {
   return sanitized;
 }
 
+/**
+ * Faithful DOCX rendering via docx-preview: keeps alignment, run sizes,
+ * colours and table layout that mammoth drops. Returns page-flow blocks
+ * plus a cleanup that removes the renderer's generated styles/container.
+ * Throws or returns null when unusable so callers can fall back to mammoth.
+ */
+async function renderDocxBlocks(file) {
+  const mod = await import('docx-preview');
+  const renderAsync = mod.renderAsync || mod.default?.renderAsync;
+  if (!renderAsync) throw new Error('DOCX renderer unavailable');
+  const container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-20000px;top:0;width:794px;';
+  document.body.appendChild(container);
+  try {
+    const buffer = await file.arrayBuffer();
+    await renderAsync(buffer, container, undefined, {
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: true,
+      breakPages: false,
+      useBase64URL: true,
+      renderHeaders: false,
+      renderFooters: false,
+    });
+    const wrapper = container.querySelector('.docx-wrapper') || container.firstElementChild;
+    if (!wrapper) return null;
+    const blocks = [];
+    Array.from(wrapper.childNodes).forEach((child) => collectBlocks(child, blocks, document, 'portrait'));
+    const textLen = blocks.reduce((n, b) => n + (b.textContent || '').length, 0);
+    if (!blocks.length || textLen < 1) return null;
+    // Keep the renderer's generated styles alive in <head> while the PDF
+    // pages are rasterised, then remove them via cleanup().
+    const styleNodes = Array.from(container.querySelectorAll('style'));
+    styleNodes.forEach((s) => document.head.appendChild(s));
+    return {
+      blocks,
+      cleanup: () => {
+        styleNodes.forEach((s) => s.remove());
+        container.remove();
+      },
+    };
+  } catch (error) {
+    container.remove();
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // PowerPoint PPTX / OpenDocument (JSZip + XML)
 // ---------------------------------------------------------------------------
@@ -1812,11 +1859,32 @@ export async function prepareDocumentFile(file) {
     }
   }
 
-  // 4. Word: DOCX via mammoth, legacy DOC via best-effort CFB text extraction.
+  // 4. Word: DOCX via the faithful renderer (falls back to mammoth),
+  // legacy DOC via best-effort CFB text extraction.
   if (
     ext === 'docx' ||
     mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
+    let rendered = null;
+    try {
+      rendered = await renderDocxBlocks(file);
+    } catch {
+      rendered = null;
+    }
+    if (rendered?.blocks?.length) {
+      try {
+        const html = blocksToHtml(rendered.blocks);
+        if (hasRenderableHtml(html)) {
+          return await convertHtmlSource(file, displayName, 'docx', html, {
+            orientation: 'portrait',
+            blocks: rendered.blocks,
+            convertedFrom: 'DOCX',
+          });
+        }
+      } finally {
+        rendered.cleanup();
+      }
+    }
     const html = await docxToHtml(file);
     return await convertHtmlSource(file, displayName, 'docx', html, {
       orientation: 'portrait',

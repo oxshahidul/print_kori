@@ -17,6 +17,7 @@ import {
 import DocumentThumb from '../DocumentThumb';
 import { useApp } from '../../context/AppContext';
 import { EDITOR_PAPER_PRESETS } from '../../lib/visualEditor';
+import { openPicker } from '../../lib/filePicker';
 
 function MiniPhoto({ photo, onPick, disabled }) {
   const [url, setUrl] = useState(null);
@@ -76,6 +77,14 @@ export default function EditorStartScreen({
   const handleFiles = (fileList) => {
     const file = Array.from(fileList || [])[0];
     if (file) onFile(file);
+  };
+
+  const openEditorPicker = () => {
+    if (disabled) return;
+    void openPicker({
+      input: inputRef.current,
+      onFiles: (files) => handleFiles(files),
+    });
   };
 
   return (
@@ -145,7 +154,7 @@ export default function EditorStartScreen({
 
             <button
               type="button"
-              onClick={() => !disabled && inputRef.current?.click()}
+              onClick={openEditorPicker}
               onDragOver={(event) => {
                 event.preventDefault();
                 if (!disabled) setDragging(true);
@@ -157,7 +166,7 @@ export default function EditorStartScreen({
                 if (!disabled) handleFiles(event.dataTransfer?.files);
               }}
               disabled={disabled}
-              className={`mt-4 flex min-h-[190px] w-full cursor-pointer flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed px-5 py-8 text-center transition ${
+              className={`mt-4 flex min-h-[190px] w-full flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed px-5 py-8 text-center transition ${
                 dragging
                   ? 'border-blue-500 bg-blue-50/80'
                   : 'border-slate-300 bg-slate-50/70 hover:border-blue-400 hover:bg-blue-50/40'
@@ -178,9 +187,12 @@ export default function EditorStartScreen({
               </span>
             </button>
             <input
+              id="editor-file-input"
               ref={inputRef}
               type="file"
-              className="hidden"
+              className="sr-only"
+              disabled={disabled}
+              aria-label="Choose a file to open in the visual editor"
               onChange={(event) => {
                 handleFiles(event.target.files);
                 event.target.value = '';

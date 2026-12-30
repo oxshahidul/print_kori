@@ -135,7 +135,7 @@ export function computeAutoFrame({
   cellWidthMm,
   cellHeightMm,
   minZoom = 1,
-  maxZoom = 4,
+  maxZoom = 2,
 }) {
   if (!face || !imageWidth || !imageHeight || !cellWidthMm || !cellHeightMm) {
     return { ...FALLBACK_FRAME };
@@ -145,11 +145,12 @@ export function computeAutoFrame({
   const displayedWidth = imageWidth * coverScale;
   const displayedHeight = imageHeight * coverScale;
 
-  // Passport-style: face box about 58% of the width and 60% of the height,
-  // eyes/face centred horizontally and slightly above middle vertically.
+  // Passport-style: the (tight) detector face box should be about 44% of
+  // the cell width / 46% of the height, so the full head incl. hair sits at
+  // ~65% of the height with shoulders visible instead of a cropped close-up.
   const landscapeCell = cellRatio > 1.15;
-  const targetFaceWidth = landscapeCell ? 0.46 : 0.58;
-  const targetFaceHeight = landscapeCell ? 0.58 : 0.6;
+  const targetFaceWidth = landscapeCell ? 0.36 : 0.44;
+  const targetFaceHeight = landscapeCell ? 0.44 : 0.46;
   const targetCenterX = 0.5;
   const targetCenterY = landscapeCell ? 0.46 : 0.44;
 

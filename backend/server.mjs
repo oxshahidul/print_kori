@@ -636,7 +636,7 @@ async function handleApi(req, res, url) {
 }
 
 // ---------- Static frontend (production build) ----------
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.json': 'application/json', '.map': 'application/json', '.wasm': 'application/wasm', '.woff': 'font/woff', '.woff2': 'font/woff2', '.pdf': 'application/pdf', '.txt': 'text/plain', '.xml': 'application/xml', '.tflite': 'application/octet-stream' };
 async function serveStatic(req, res, url) {
   if (!fsSync.existsSync(DIST_DIR)) {
     return sendJson(res, 200, { ok: true, message: 'PrintKori backend running. Frontend dev server: npm run dev (5173).' });
@@ -646,10 +646,14 @@ async function serveStatic(req, res, url) {
   if (file.startsWith(DIST_DIR) && fsSync.existsSync(file) && fsSync.statSync(file).isFile()) {
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
+    // Hashed build assets can be cached forever; everything else (index.html,
+    // public files) must revalidate so updates reach phones immediately.
+    res.setHeader('Cache-Control', clean.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
     return res.end(await fs.readFile(file));
   }
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/html');
+  res.setHeader('Cache-Control', 'no-cache');
   return res.end(await fs.readFile(path.join(DIST_DIR, 'index.html')));
 }
 

@@ -1,20 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  Award, Camera, Coins, Eye, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer, ScanFace,
+  Award, Camera, Coins, Eye, FileText, FileUp, Image as ImageIcon, Loader2, MapPin, Minus, Phone, Plus, Printer,
 } from 'lucide-react';
 import CertificateArtwork from '../components/CertificateArtwork';
 import ScrollablePdfPreview from '../components/ScrollablePdfPreview';
-import { autoFramePhoto } from '../lib/faceFrame';
 import { CERTIFICATE_THEME_LIST, getCertificatePageSpec } from '../lib/certificates';
 import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
+import { openPicker, pickerKeyDown, PICKER_TYPES } from '../lib/filePicker';
 
 // Photo products: passport/stamp photos repeat on one sheet; the rest are
 // single full-size prints. sheetMm is the press sheet, cellMm one photo.
+// Stamp uses a 7x3 grid: 5x4 with the 2mm gap is 106mm tall and cannot fit
+// the 102mm-high 4R sheet, while 7x3 fits 20 copies (152x79mm block).
 const PHOTO_PRODUCTS_UI = [
   { key: 'passport3040', label: 'পাসপোর্ট ৩০×৪০', dim: '30×40 mm · 1.18×1.57 in', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', rateKeyA4: 'passportSheetA4', def: 60, defA4: 120, cellMm: [30, 40], sheetMm: [152, 102], cols: 5, rows: 2 },
   { key: 'passport3545', label: 'পাসপোর্ট ৩৫×৪৫', dim: '35×45 mm · 1.38×1.77 in', kind: 'sheet', backendPaper: 'PASSPORT', rateKey: 'passportSheet', rateKeyA4: 'passportSheetA4', def: 60, defA4: 120, cellMm: [35, 45], sheetMm: [152, 102], cols: 4, rows: 2 },
-  { key: 'stamp', label: 'স্ট্যাম্প ২০×২৫', dim: '20×25 mm · 0.79×0.98 in', kind: 'sheet', backendPaper: 'STAMP', rateKey: 'stampSheet', rateKeyA4: 'stampSheetA4', def: 50, defA4: 100, cellMm: [20, 25], sheetMm: [152, 102], cols: 5, rows: 4 },
+  { key: 'stamp', label: 'স্ট্যাম্প ২০×২৫', dim: '20×25 mm · 0.79×0.98 in', kind: 'sheet', backendPaper: 'STAMP', rateKey: 'stampSheet', rateKeyA4: 'stampSheetA4', def: 50, defA4: 100, cellMm: [20, 25], sheetMm: [152, 102], cols: 7, rows: 3 },
   { key: '4R', label: '4R ছবি', dim: '4×6 in · 102×152 mm', kind: 'single', backendPaper: '4R', rateKey: 'photoR4', def: 15, cellMm: [102, 152], sheetMm: [102, 152], cols: 1, rows: 1 },
   { key: '5R', label: '5R ছবি', dim: '5×7 in · 127×178 mm', kind: 'single', backendPaper: '5R', rateKey: 'photoR5', def: 25, cellMm: [127, 178], sheetMm: [127, 178], cols: 1, rows: 1 },
   { key: '6R', label: '6R ছবি', dim: '6×8 in · 152×203 mm', kind: 'single', backendPaper: '6R', rateKey: 'photoR6', def: 35, cellMm: [152, 203], sheetMm: [152, 203], cols: 1, rows: 1 },
@@ -23,23 +25,30 @@ const PHOTO_PRODUCTS_UI = [
   { key: 'A3', label: 'A3 ছবি', dim: '11.69×16.54 in · 297×420 mm', kind: 'single', backendPaper: 'A3', rateKey: 'photoA3', def: 80, cellMm: [297, 420], sheetMm: [297, 420], cols: 1, rows: 1 },
 ];
 
-const BG_SWATCHES = ['#ffffff', '#dbeafe', '#7dd3fc', '#38bdf8', '#2563eb', '#1e3a8a', '#fbcfe8'];
-
 // Gap between photos on the sheet (mm) so copies can be cut apart, plus the
 // centred outer margin of the whole grid block on the sheet.
 const SHEET_GAP_MM = 2;
 
+// LOCKED A4 portrait sheet - the only A4 sheet size used anywhere in this
+// page. Passport 35x45 on it is exactly 6 cols x 6 rows = 36 photos.
+const A4_PORTRAIT_MM = [210, 297];
+
 function sheetGrid(product) {
   const [sheetW, sheetH] = product.sheetMm;
   const [cellW, cellH] = product.cellMm;
-  const fitCols = Math.floor((sheetW + SHEET_GAP_MM) / (cellW + SHEET_GAP_MM));
-  const fitRows = Math.floor((sheetH + SHEET_GAP_MM) / (cellH + SHEET_GAP_MM));
+  // Fit by actual size first (plain floor division), then spread whatever
+  // space is left as the gap between copies (capped at SHEET_GAP_MM) so the
+  // gap never eats a whole column/row: passport 35x45 on A4 is 6x6 = 36.
+  const fitCols = Math.floor(sheetW / cellW);
+  const fitRows = Math.floor(sheetH / cellH);
   const cols = Math.max(1, Math.min(product.cols, fitCols));
   const rows = Math.max(1, Math.min(product.rows, fitRows));
-  const blockW = cols * cellW + (cols - 1) * SHEET_GAP_MM;
-  const blockH = rows * cellH + (rows - 1) * SHEET_GAP_MM;
+  const gapX = cols > 1 ? Math.min(SHEET_GAP_MM, (sheetW - cols * cellW) / (cols - 1)) : 0;
+  const gapY = rows > 1 ? Math.min(SHEET_GAP_MM, (sheetH - rows * cellH) / (rows - 1)) : 0;
+  const blockW = cols * cellW + (cols - 1) * gapX;
+  const blockH = rows * cellH + (rows - 1) * gapY;
   return {
-    cols, rows, gap: SHEET_GAP_MM, blockW, blockH,
+    cols, rows, gapX, gapY, blockW, blockH,
     originX: Math.max(0, (sheetW - blockW) / 2),
     originY: Math.max(0, (sheetH - blockH) / 2),
     max: cols * rows,
@@ -60,8 +69,8 @@ function sheetPlacements(product, count, start) {
   if (start === 'centre') startRow = Math.floor((rows - rowsUsed) / 2);
   const cells = [];
   const push = (col, row) => cells.push({
-    x: grid.originX + col * (cellW + grid.gap),
-    y: grid.originY + row * (cellH + grid.gap),
+    x: grid.originX + col * (cellW + grid.gapX),
+    y: grid.originY + row * (cellH + grid.gapY),
     w: cellW,
     h: cellH,
   });
@@ -112,15 +121,16 @@ export default function CustomerOrderPage() {
   const [imgPreview, setImgPreview] = useState('');
   const [imgEl, setImgEl] = useState(null);
   const [imgNatural, setImgNatural] = useState(null);
-  const [faceBusy, setFaceBusy] = useState(false);
-  const [faceMsg, setFaceMsg] = useState('');
   const imgDragRef = useRef(null);
+  const docInputRef = useRef(null);
+  const imgInputRef = useRef(null);
 
   const [contact, setContact] = useState({ customerName: '', mobile: '' });
   const [doc, setDoc] = useState({ colorMode: 'bw', paperSize: 'A4', copies: 1, duplex: false, pageRange: '' });
   const [img, setImg] = useState({
-    product: 'passport3040', sheetPaper: '4R', perSheet: 5, sheets: 1, colorMode: 'color',
-    zoom: 1, posX: 50, posY: 35, bg: '#ffffff', start: 'top-left',
+    // perSheet starts at the full 4R grid for passport3545 (4 cols x 2 rows).
+    product: 'passport3545', sheetPaper: '4R', perSheet: 8, sheets: 1, colorMode: 'color',
+    zoom: 1, posX: 50, posY: 35, start: 'top-left',
   });
   const [cert, setCert] = useState({
     theme: 'royal', organization: '', title: 'Certificate of Achievement',
@@ -165,7 +175,7 @@ export default function CustomerOrderPage() {
   const baseImgProduct = PHOTO_PRODUCTS_UI.find((p) => p.key === img.product) || PHOTO_PRODUCTS_UI[0];
   // Passport/stamp sheets can be laid out on a 4R sheet or a full A4 sheet.
   const imgProduct = baseImgProduct.kind === 'sheet' && img.sheetPaper === 'A4'
-    ? { ...baseImgProduct, sheetMm: [210, 297], cols: 99, rows: 99, rateKey: baseImgProduct.rateKeyA4, def: baseImgProduct.defA4 }
+    ? { ...baseImgProduct, sheetMm: A4_PORTRAIT_MM, cols: 99, rows: 99, rateKey: baseImgProduct.rateKeyA4, def: baseImgProduct.defA4 }
     : baseImgProduct;
   const imgGrid = sheetGrid(imgProduct);
   const imgCells = sheetPlacements(imgProduct, imgProduct.kind === 'sheet' ? img.perSheet : 1, img.start);
@@ -176,6 +186,16 @@ export default function CustomerOrderPage() {
     const [cw, ch] = imgProduct.cellMm;
     const scale = Math.max(cw / imgNatural.w, ch / imgNatural.h) * img.zoom;
     return { w: imgNatural.w * scale, h: imgNatural.h * scale };
+  })();
+
+  // Lowest zoom that still shows the whole photo inside the cell (fit),
+  // relative to the cover baseline (zoom 1).
+  const fitMinZoom = (() => {
+    if (!imgNatural) return 0.3;
+    const [cw, ch] = imgProduct.cellMm;
+    const cover = Math.max(cw / imgNatural.w, ch / imgNatural.h);
+    const fit = Math.min(cw / imgNatural.w, ch / imgNatural.h);
+    return Math.max(0.15, Math.floor((fit / cover) * 100) / 100);
   })();
 
   const photoImgStyle = dispMm ? {
@@ -192,8 +212,25 @@ export default function CustomerOrderPage() {
 
   function onImgFileChange(file) {
     setImgFile(file || null);
-    setFaceMsg('');
     setImg((prev) => ({ ...prev, zoom: 1, posX: 50, posY: 35 }));
+  }
+
+  // FS Access picker opens in front of the window (see lib/filePicker.js);
+  // the classic input dialog hides behind the app window on the taskbar here.
+  function openDocPicker() {
+    void openPicker({
+      input: docInputRef.current,
+      types: PICKER_TYPES.pdfWord,
+      onFiles: (files) => onDocFileChange(files[0] || null),
+    });
+  }
+
+  function openImgPicker() {
+    void openPicker({
+      input: imgInputRef.current,
+      types: PICKER_TYPES.imageAny,
+      onFiles: (files) => onImgFileChange(files[0] || null),
+    });
   }
 
   async function onDocFileChange(file) {
@@ -213,32 +250,6 @@ export default function CustomerOrderPage() {
     } catch (e) {
       setDocError(e?.message || 'File পড়া যায়নি।');
     } finally { setDocBusy(false); }
-  }
-
-  async function onAutoFitFace() {
-    if (!imgFile) return;
-    setFaceBusy(true); setFaceMsg('');
-    try {
-      const [cw, ch] = imgProduct.cellMm;
-      const frame = await autoFramePhoto(imgFile, cw, ch);
-      if (frame.detected) {
-        // Cap the auto zoom (detected tiny faces otherwise zoom 3-4x and crop
-        // the head off) and keep positions away from the extreme edges.
-        const zoomCap = imgProduct.kind === 'sheet' ? 2 : 1.4;
-        const clampPos = (v) => Math.min(88, Math.max(12, Math.round(v) || 50));
-        setImg((prev) => ({
-          ...prev,
-          zoom: Math.min(Math.max(1, frame.zoom || 1), zoomCap),
-          posX: clampPos(frame.posX),
-          posY: clampPos(frame.posY),
-        }));
-        setFaceMsg('মুখ অনুযায়ী সাজানো হয়েছে ✓ — প্রয়োজনে Zoom/drag করে ঠিক করে নিন।');
-      } else {
-        setFaceMsg('মুখ পাওয়া যায়নি — ছবিটা drag করে/zoom দিয়ে নিজে সাজান।');
-      }
-    } catch {
-      setFaceMsg('Face detection চলেনি — নিজে drag/zoom করে সাজান।');
-    } finally { setFaceBusy(false); }
   }
 
   function onCellPointerDown(e) {
@@ -291,7 +302,7 @@ export default function CustomerOrderPage() {
       ctx.beginPath();
       ctx.rect(cellX * PPM, cellY * PPM, cellW * PPM, cellH * PPM);
       ctx.clip();
-      ctx.fillStyle = img.bg || '#ffffff';
+      ctx.fillStyle = '#ffffff';
       ctx.fillRect(cellX * PPM, cellY * PPM, cellW * PPM, cellH * PPM);
       if (img.colorMode === 'bw') ctx.filter = 'grayscale(1)';
       const dxMm = cellX + (cellW - dwMm) * (img.posX / 100);
@@ -477,17 +488,26 @@ export default function CustomerOrderPage() {
             <>
               <div>
                 <span className="label">ডকুমেন্ট file *</span>
-                <label className="grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-8 text-center transition hover:border-teal-600 hover:bg-teal-50">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label="PDF বা Word file বাছুন"
+                  onClick={openDocPicker}
+                  onKeyDown={pickerKeyDown(openDocPicker)}
+                  className="grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-8 text-center transition hover:border-teal-600 hover:bg-teal-50"
+                >
                   <FileUp className="h-8 w-8 text-teal-600" />
                   <span className="text-sm font-extrabold text-teal-950">{pdfFile ? pdfFile.name : 'PDF বা Word file বাছতে tap করুন'}</span>
                   <span className="text-xs font-semibold text-slate-500">{pdfFile ? `${(pdfFile.size / 1024 / 1024).toFixed(2)} MB · বদলাতে আবার tap করুন` : 'PDF, Word (.docx/.doc) · সর্বোচ্চ 30 MB'}</span>
                   <input
+                    ref={docInputRef}
                     type="file"
                     accept=".pdf,.docx,.doc,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                     className="sr-only"
+                    onClick={(e) => e.stopPropagation()}
                     onChange={(e) => { onDocFileChange(e.target.files?.[0] || null); e.target.value = ''; }}
                   />
-                </label>
+                </div>
               </div>
 
               {(docBusy || docPrepared || docError) && (
@@ -550,18 +570,25 @@ export default function CustomerOrderPage() {
                   ছবি তুলুন / যোগ করুন
                 </h3>
                 {!imgFile ? (
-                  <label className="mt-3 grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-9 text-center transition hover:border-teal-600 hover:bg-teal-50">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-label="ছবি বাছুন"
+                    onClick={openImgPicker}
+                    onKeyDown={pickerKeyDown(openImgPicker)}
+                    className="mt-3 grid cursor-pointer place-items-center gap-2 rounded-3xl border-2 border-dashed border-teal-700/30 bg-teal-50/50 px-4 py-9 text-center transition hover:border-teal-600 hover:bg-teal-50"
+                  >
                     <Camera className="h-9 w-9 text-teal-600" />
                     <span className="text-sm font-extrabold text-teal-950">ছবি বাছতে tap করুন</span>
                     <span className="text-xs font-semibold text-slate-500">JPG, PNG, WebP · সর্বোচ্চ 30 MB · ফোনের ক্যামেরা দিয়েও তুলতে পারবেন</span>
-                    <input type="file" accept="image/*" className="sr-only" onChange={(e) => onImgFileChange(e.target.files?.[0] || null)} />
-                  </label>
+                    <input ref={imgInputRef} type="file" accept="image/*" className="sr-only" onClick={(e) => e.stopPropagation()} onChange={(e) => { onImgFileChange(e.target.files?.[0] || null); e.target.value = ''; }} />
+                  </div>
                 ) : (
                   <div className="mt-3 grid gap-4 rounded-3xl border border-teal-900/10 bg-slate-50/70 p-4 sm:grid-cols-[190px_1fr]">
                     <div>
                       <div
                         className="relative w-full cursor-grab touch-none overflow-hidden rounded-2xl shadow-md active:cursor-grabbing"
-                        style={{ aspectRatio: `${imgProduct.cellMm[0]} / ${imgProduct.cellMm[1]}`, background: img.bg }}
+                        style={{ aspectRatio: `${imgProduct.cellMm[0]} / ${imgProduct.cellMm[1]}`, background: '#ffffff' }}
                         onPointerDown={onCellPointerDown}
                         role="img"
                         aria-label="ছবির preview — drag করে সাজান"
@@ -577,40 +604,16 @@ export default function CustomerOrderPage() {
                       <div className="mt-3 flex items-center gap-3">
                         <span className="text-xs font-extrabold text-slate-500">Zoom</span>
                         <input
-                          type="range" min="1" max="3" step="0.01" className="min-w-0 flex-1 accent-[#0e7c6b]"
-                          value={img.zoom}
+                          type="range" min={fitMinZoom} max="3" step="0.01" className="min-w-0 flex-1 accent-[#0e7c6b]"
+                          value={Math.max(img.zoom, fitMinZoom)}
                           onChange={(e) => setImg({ ...img, zoom: Number(e.target.value) })}
                           aria-label="Zoom"
                         />
                         <span className="w-12 text-right text-xs font-extrabold text-teal-800">{Math.round(img.zoom * 100)}%</span>
                       </div>
-                      <button
-                        type="button" onClick={onAutoFitFace} disabled={faceBusy}
-                        className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-teal-600 to-emerald-500 px-5 py-2.5 text-sm font-extrabold text-white shadow-lg shadow-teal-600/25 transition hover:-translate-y-0.5 disabled:opacity-50"
-                      >
-                        {faceBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanFace className="h-4.5 w-4.5" />}
-                        মুখ অনুযায়ী সাজান (Auto-fit)
-                      </button>
-                      {faceMsg && <p className="mt-2 text-xs font-bold text-teal-800">{faceMsg}</p>}
-                      <div className="mt-4">
-                        <span className="label">ব্যাকগ্রাউন্ডের রঙ</span>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {BG_SWATCHES.map((c) => (
-                            <button
-                              key={c} type="button" aria-label={`Background ${c}`}
-                              onClick={() => setImg({ ...img, bg: c })}
-                              className={`h-8 w-8 rounded-full border shadow-sm transition ${img.bg === c ? 'ring-2 ring-teal-600 ring-offset-2' : 'border-slate-300 hover:scale-110'}`}
-                              style={{ background: c }}
-                            />
-                          ))}
-                          <label className="grid h-8 w-8 cursor-pointer place-items-center rounded-full shadow-sm ring-1 ring-slate-300" style={{ background: 'conic-gradient(#f43f5e, #f59e0b, #84cc16, #06b6d4, #8b5cf6, #f43f5e)' }} title="নিজের রঙ বাছুন">
-                            <input type="color" className="sr-only" value={img.bg} onChange={(e) => setImg({ ...img, bg: e.target.value })} aria-label="নিজের ব্যাকগ্রাউন্ড রঙ" />
-                          </label>
-                        </div>
-                        <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-400">
-                          ছবিটি drag করে মুখের জায়গা ঠিক করুন — শিটের সব কপিতে একইভাবে বসবে। Zoom কমালে চারপাশে বাছাই করা ব্যাকগ্রাউন্ডের রঙ দেখা যাবে।
-                        </p>
-                      </div>
+                      <p className="mt-3 text-[11px] font-semibold leading-relaxed text-slate-400">
+                        ছবিটি drag করে মুখের জায়গা ঠিক করুন — শিটের সব কপিতে একইভাবে বসবে।
+                      </p>
                       <button type="button" onClick={() => onImgFileChange(null)} className="mt-3 text-xs font-extrabold text-rose-600 underline underline-offset-2">ছবি বদলান</button>
                     </div>
                   </div>
@@ -627,7 +630,12 @@ export default function CustomerOrderPage() {
                   {PHOTO_PRODUCTS_UI.map((p) => (
                     <button
                       key={p.key} type="button"
-                      onClick={() => setImg((prev) => ({ ...prev, product: p.key, perSheet: Math.min(prev.perSheet || 1, sheetGrid(p).max) }))}
+                      onClick={() => setImg((prev) => {
+                        const np = prev.sheetPaper === 'A4' && p.kind === 'sheet'
+                          ? { ...p, sheetMm: A4_PORTRAIT_MM, cols: 99, rows: 99 }
+                          : p;
+                        return { ...prev, product: p.key, perSheet: sheetGrid(np).max };
+                      })}
                       className={`rounded-2xl border px-3 py-2.5 text-left transition ${img.product === p.key ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}
                     >
                       <span className="block text-[13px] font-extrabold leading-tight text-teal-950">{p.label}</span>
@@ -646,8 +654,8 @@ export default function CustomerOrderPage() {
                       value={img.sheetPaper}
                       onChange={(v) => {
                         const bp = PHOTO_PRODUCTS_UI.find((x) => x.key === img.product) || PHOTO_PRODUCTS_UI[0];
-                        const np = v === 'A4' ? { ...bp, sheetMm: [210, 297], cols: 99, rows: 99 } : bp;
-                        setImg((prev) => ({ ...prev, sheetPaper: v, perSheet: Math.min(prev.perSheet || 1, sheetGrid(np).max) }));
+                        const np = v === 'A4' ? { ...bp, sheetMm: A4_PORTRAIT_MM, cols: 99, rows: 99 } : bp;
+                        setImg((prev) => ({ ...prev, sheetPaper: v, perSheet: sheetGrid(np).max }));
                       }}
                       options={[['4R', '4R শিট · 152×102'], ['A4', 'A4 শিট · 210×297']]}
                     />
@@ -657,7 +665,7 @@ export default function CustomerOrderPage() {
                 {imgProduct.kind === 'sheet' && (
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <span className="label">শিটে কয়টা ছবি (সর্বোচ্চ {imgGrid.max} · মাঝে {SHEET_GAP_MM} মিমি gap)</span>
+                      <span className="label">শিটে কয়টা ছবি (সর্বোচ্চ {imgGrid.max}টি · মাঝে সর্বোচ্চ {SHEET_GAP_MM} মিমি gap)</span>
                       <div className="flex items-center gap-2">
                         <button type="button" aria-label="কম করুন" onClick={() => setImg({ ...img, perSheet: Math.max(1, (Number(img.perSheet) || 1) - 1) })} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-teal-900/15 bg-white shadow-sm hover:border-teal-600"><Minus className="h-4 w-4" /></button>
                         <input type="number" min="1" max={imgGrid.max} className={`${inputCls} text-center`} value={img.perSheet}
@@ -706,7 +714,7 @@ export default function CustomerOrderPage() {
                           top: `${(cell.y / imgProduct.sheetMm[1]) * 100}%`,
                           width: `${(cell.w / imgProduct.sheetMm[0]) * 100}%`,
                           height: `${(cell.h / imgProduct.sheetMm[1]) * 100}%`,
-                          background: img.bg,
+                          background: '#ffffff',
                         }}
                       >
                         <img src={imgPreview} alt="" style={photoImgStyle} draggable={false} />
