@@ -4,10 +4,11 @@
 
 QR-code multi-shop print system (flow inspired by market products like Mudron; all copy, branding and UI design are PrintKori's own — teal/mint theme, Hind Siliguri, phone-mock hero, dark-teal dashboard sidebar) on top of the original local desk. Brand: **PrintKori**.
 
-Run three terminals:
+Run four terminals (or double-click `run-local.bat`, which starts DB + backend + frontend):
 
 ```powershell
-npm.cmd run server   # backend API http://localhost:8787 (backend/server.mjs, JSON store in backend/data/)
+npm.cmd run db:local # local embedded PostgreSQL on localhost:5432 (backend/.pgdata/, no system install needed)
+npm.cmd run server   # backend API http://localhost:8787 (backend/server.mjs, PostgreSQL via DATABASE_URL — see .env.example)
 npm.cmd run dev      # frontend http://localhost:5173 (Vite proxies /api -> 8787)
 npm.cmd run agent    # Windows print agent (CLI) — add --code <pairing-code> [--dry-run] (agent/printkori-agent.mjs)
 # …or the desktop agent window (pairing screen + live device/printer status + per-job QR):
@@ -32,9 +33,9 @@ Flow:
 6. Agent pairs with a 15-minute code, heartbeats printer list/status, prints queued PDFs serially via `pdf-to-printer` (reuse of `server/printBridge.js` spool logic), acks `PRINTED`/`FAILED`. Files are deleted after printing and never kept beyond 24h.
 7. Original single-user desk (documents/photos/certificates/editors, IndexedDB) is unchanged at `/desk` and the tool routes.
 
-Production (later, on your domain/hosting): `npm.cmd run prod` builds `dist/` and the backend serves it on port 8787 with the API — put it behind your domain/reverse proxy and SSL. Swap the JSON store for PostgreSQL and local uploads for S3/R2 when you scale; the API shape stays the same.
+Production (later, on your domain/hosting): install real PostgreSQL on the server, create a database/user, set `DATABASE_URL` in `.env`, then `npm.cmd run prod` builds `dist/` and the backend serves it on port 8787 with the API — put it behind your domain/reverse proxy and SSL. Swap local uploads for S3/R2 when you scale; the API shape stays the same.
 
-Local runtime data (`backend/data/`, `backend/uploads/`) is git-ignored and never committed — a fresh clone starts with an empty database; register a shop at `/login` to begin.
+Local runtime data is git-ignored and never committed: local PostgreSQL data in `backend/.pgdata/` (dev only) and uploaded order files in `backend/uploads/`. A fresh clone starts with an empty database; register a shop at `/login` to begin.
 
 ---
 

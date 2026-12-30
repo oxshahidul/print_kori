@@ -21,15 +21,18 @@ if errorlevel 1 goto FAILINSTALL
 echo.
 
 :RUN
+echo Database      : PostgreSQL :5432 (embedded, backend/.pgdata)
 echo Backend  API  : http://localhost:8787
 echo Frontend Web  : http://localhost:5173
 echo.
-echo Duto alada window khulche - Backend ar Frontend.
+echo Tin ta alada window khulche - Database, Backend ar Frontend.
 echo Browser e http://localhost:5173 open korun.
 echo.
 echo Bondho korte chaile Backend / Frontend window gulo bandho korun.
 echo.
 
+start "PrintKori DB :5432" cmd /k "npm.cmd run db:local"
+ping 127.0.0.1 -n 3 >nul
 start "PrintKori Backend :8787" cmd /k "npm.cmd run server"
 ping 127.0.0.1 -n 3 >nul
 start "PrintKori Frontend :5173" cmd /k "npm.cmd run dev"

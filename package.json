@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "db:local": "node backend/local-pg.mjs",
     "server": "node backend/server.mjs",
     "agent": "node agent/printkori-agent.mjs",
     "prod": "vite build && node backend/server.mjs"
@@ -29,6 +30,7 @@
     "mammoth": "^1.13.1",
     "pdf-to-printer": "^5.8.1",
     "pdfjs-dist": "^4.10.38",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -38,6 +40,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "embedded-postgres": "^19.0.0-beta.20",
     "tailwindcss": "^4.0.0",
     "vite": "^6.0.0"
   }

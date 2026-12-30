@@ -1,17 +1,19 @@
-// PrintKori backend — local MVP (JSON file store + local file uploads).
-// Later this can be swapped to PostgreSQL + S3 without changing the API shape.
+// PrintKori backend — PostgreSQL store (backend/db.mjs) + local file uploads.
+// The HTTP API shape is unchanged from the previous JSON-store version.
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {
+  initDb, query, queryOne, withTransaction,
+  userFromRow, shopFromRow, orderFromRow, deviceFromRow, printerFromRow, claimFromRow,
+} from './db.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
-const DATA_DIR = path.join(__dirname, 'data');
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
-const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const DIST_DIR = path.join(ROOT, 'dist');
 const PORT = Number(process.env.PORT || 8787);
 const MAX_BODY = 40 * 1024 * 1024; // 40 MB (base64 PDF)
@@ -23,29 +25,6 @@ const DEFAULT_PRICING = {
 };
 const PHOTO_PAPERS = ['4R', '5R', '6R', '8R', 'A4', 'A3', 'PASSPORT', 'STAMP'];
 
-let store = { users: [], shops: [], sessions: {}, devices: [], printers: [], orders: [], pairingCodes: [], subscriptionClaims: [] };
-
-async function loadStore() {
-  try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.mkdir(UPLOAD_DIR, { recursive: true });
-    const raw = await fs.readFile(STORE_PATH, 'utf8');
-    store = { ...store, ...JSON.parse(raw) };
-  } catch {
-    await saveStore();
-  }
-}
-let saveTimer = null;
-function saveStore() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const tmp = `${STORE_PATH}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify(store, null, 2));
-    await fs.rename(tmp, STORE_PATH);
-  }, 30);
-}
-
 const id = (p = '') => `${p}${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
 const now = () => new Date().toISOString();
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -56,47 +35,60 @@ function hashPassword(pw) {
 function verifyPassword(pw, stored) {
   const [salt, hash] = String(stored || '').split(':');
   if (!salt || !hash) return false;
-  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), crypto.scryptSync(String(pw), salt, 64));
+  try {
+    const expected = Buffer.from(hash, 'hex');
+    const actual = crypto.scryptSync(String(pw), salt, 64);
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
 }
 function slugify(text) {
   return String(text || 'shop').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop';
 }
-function uniqueSlug(base) {
+async function uniqueSlug(base) {
   let slug = base; let n = 2;
-  while (store.shops.some((s) => s.slug === slug)) slug = `${base}-${n++}`;
+  while (await queryOne(`SELECT 1 AS x FROM shops WHERE slug = $1`, [slug])) slug = `${base}-${n++}`;
   return slug;
 }
-function makeToken(ownerId, shopId) {
+async function makeToken(ownerId, shopId) {
   const token = crypto.randomBytes(32).toString('hex');
-  store.sessions[sha256(token)] = { ownerId, shopId, createdAt: now() };
-  saveStore();
+  await query(`INSERT INTO sessions (token_hash, owner_id, shop_id) VALUES ($1, $2, $3)`, [sha256(token), ownerId, shopId]);
   return token;
 }
-function authOwner(req) {
-  const h = req.headers.authorization || '';
-  const token = h.startsWith('Bearer ') ? h.slice(7) : '';
-  const session = store.sessions[sha256(token)];
-  if (!session) return null;
-  const user = store.users.find((u) => u.id === session.ownerId);
-  const shop = store.shops.find((s) => s.id === session.shopId);
-  if (shop) ensureRefCode(shop);
-  return user && shop ? { user, shop, token } : null;
-}
-function genRefCode() {
+async function genRefCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
   do { code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(''); }
-  while (store.shops.some((s) => s.referralCode === code));
+  while (await queryOne(`SELECT 1 AS x FROM shops WHERE referral_code = $1`, [code]));
   return code;
 }
-function ensureRefCode(shop) {
-  if (!shop.referralCode) { shop.referralCode = genRefCode(); saveStore(); }
+async function ensureRefCode(shop) {
+  if (shop.referralCode) return shop.referralCode;
+  const code = await genRefCode();
+  await query(`UPDATE shops SET referral_code = $1 WHERE id = $2 AND referral_code IS NULL`, [code, shop.id]);
+  const row = await queryOne(`SELECT referral_code FROM shops WHERE id = $1`, [shop.id]);
+  shop.referralCode = row?.referral_code || code;
   return shop.referralCode;
 }
-function orderToken() {
+async function authOwner(req) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!token) return null;
+  const session = await queryOne(`SELECT owner_id, shop_id FROM sessions WHERE token_hash = $1`, [sha256(token)]);
+  if (!session) return null;
+  const userRow = await queryOne(`SELECT * FROM users WHERE id = $1`, [session.owner_id]);
+  const shopRow = await queryOne(`SELECT * FROM shops WHERE id = $1`, [session.shop_id]);
+  if (!userRow || !shopRow) return null;
+  const user = userFromRow(userRow);
+  const shop = shopFromRow(shopRow);
+  if (shop) await ensureRefCode(shop);
+  return user && shop ? { user, shop, token } : null;
+}
+async function orderToken() {
   let t;
   do { t = String(Math.floor(100000 + Math.random() * 900000)); }
-  while (store.orders.some((o) => o.token === t && !['PRINTED', 'FAILED', 'REJECTED', 'CANCELLED'].includes(o.status)));
+  while (await queryOne(`SELECT 1 AS x FROM orders WHERE token = $1 AND status NOT IN ('PRINTED', 'FAILED', 'REJECTED', 'CANCELLED')`, [t]));
   return t;
 }
 function parseRangeCount(range, totalPages) {
@@ -147,37 +139,56 @@ function calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, or
   if (duplex && p.duplexDiscount) { discount = Math.round((total * p.duplexDiscount) / 100 * 100) / 100; total -= discount; }
   return { rate, printedSides, discount, total: Math.round(total * 100) / 100 };
 }
-function queuePosition(order) {
-  if (!['QUEUED', 'PRINTING'].includes(order.status)) return null;
-  const queue = store.orders.filter((o) => o.shopId === order.shopId && ['QUEUED', 'PRINTING'].includes(o.status))
-    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-  const idx = queue.findIndex((o) => o.id === order.id);
-  return idx >= 0 ? idx : null; // 0 = printing/next
+async function queueIdsForShop(shopId) {
+  const rows = await query(
+    `SELECT id FROM orders WHERE shop_id = $1 AND status IN ('QUEUED', 'PRINTING') ORDER BY created_at ASC`,
+    [shopId],
+  );
+  return new Map(rows.map((r, i) => [r.id, i]));
 }
-function publicOrder(o) {
-  const { filePath, ...rest } = o;
-  return { ...rest, queuePosition: queuePosition(o), fileDeleted: Boolean(o.fileDeletedAt) };
+async function publicOrder(order, queueMap) {
+  let pos = null;
+  if (['QUEUED', 'PRINTING'].includes(order.status)) {
+    const map = queueMap || (await queueIdsForShop(order.shopId));
+    pos = map.get(order.id) ?? null;
+  }
+  const { filePath, ...rest } = order;
+  return { ...rest, queuePosition: pos, fileDeleted: Boolean(order.fileDeletedAt) };
 }
-function suitablePrinter(deviceId, order) {
-  const printers = store.printers.filter((p) => p.deviceId === deviceId && p.enabled);
+async function suitablePrinter(q, deviceId, order) {
+  const rows = await q(`SELECT * FROM printers WHERE device_id = $1 AND enabled = TRUE ORDER BY created_at ASC`, [deviceId]);
+  const printers = rows.map(printerFromRow);
   if (!printers.length) return null;
   const preferColor = order.colorMode === 'color';
   return printers.find((p) => p.isColor === preferColor) || printers.find((p) => p.isColor) || printers[0];
 }
-function printerBusy(deviceId, printerName) {
-  return store.orders.some((o) => o.deviceId === deviceId && o.printerName === printerName && o.status === 'PRINTING');
+async function printerBusy(q, deviceId, printerName) {
+  const row = await q(
+    `SELECT 1 AS x FROM orders WHERE device_id = $1 AND printer_name = $2 AND status = 'PRINTING' LIMIT 1`,
+    [deviceId, printerName],
+  );
+  return row.length > 0;
 }
 async function deleteOrderFile(order) {
-  if (order.filePath) { await fs.unlink(order.filePath).catch(() => {}); order.fileDeletedAt = now(); }
+  if (order.filePath) {
+    await fs.unlink(order.filePath).catch(() => {});
+    await query(`UPDATE orders SET file_deleted_at = clock_timestamp() WHERE id = $1`, [order.id]);
+    order.fileDeletedAt = now();
+  }
 }
 async function cleanupOldFiles() {
-  const cutoff = Date.now() - 24 * 3600 * 1000;
-  for (const o of store.orders) {
-    if (!o.fileDeletedAt && o.filePath && new Date(o.createdAt).getTime() < cutoff && o.status !== 'PRINTING') {
-      await deleteOrderFile(o);
+  const cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const rows = await query(
+    `SELECT * FROM orders WHERE file_deleted_at IS NULL AND file_path IS NOT NULL AND created_at < $1 AND status <> 'PRINTING'`,
+    [cutoff],
+  );
+  for (const row of rows) {
+    const order = orderFromRow(row);
+    if (order.filePath) {
+      await fs.unlink(order.filePath).catch(() => {});
+      await query(`UPDATE orders SET file_deleted_at = clock_timestamp(), updated_at = clock_timestamp() WHERE id = $1`, [order.id]);
     }
   }
-  saveStore();
 }
 
 // ---------- HTTP helpers ----------
@@ -227,40 +238,62 @@ async function handleApi(req, res, url) {
     if (!email.includes('@')) throw err('Valid email দিন।');
     if (password.length < 6) throw err('Password কমপক্ষে ৬ অক্ষরের দিন।');
     if (!shopName) throw err('দোকানের নাম দিন।');
-    if (store.users.some((u) => u.email === email)) throw err('এই email দিয়ে আগেই account আছে। Login করুন।', 409);
-    const user = { id: id('u_'), email, passwordHash: hashPassword(password), createdAt: now() };
-    const shop = {
-      id: id('s_'), ownerId: user.id, name: shopName, slug: uniqueSlug(slugify(b.slug || shopName)),
-      address: String(b.address || ''), phone: String(b.phone || ''),
-      bkashNumber: String(b.bkashNumber || ''), paymentMode: ['bkash_number', 'bkash_pg'].includes(b.paymentMode) ? b.paymentMode : 'cash_only',
-      bkashAutoPrint: b.bkashAutoPrint !== false,
-      autoPrint: b.autoPrint !== false,
-      referralCode: genRefCode(),
-      referredBy: b.referralCode ? (store.shops.find((s) => s.referralCode === String(b.referralCode).toUpperCase())?.id || null) : null,
-      pricing: { ...DEFAULT_PRICING }, createdAt: now(),
-      trialEndsAt: new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString(),
-    };
-    store.users.push(user); store.shops.push(shop); saveStore();
-    const token = makeToken(user.id, shop.id);
-    return sendJson(res, 201, { ok: true, token, user: { email }, shop });
+    if (await queryOne(`SELECT 1 AS x FROM users WHERE email = $1`, [email])) throw err('এই email দিয়ে আগেই account আছে। Login করুন।', 409);
+    const referredRow = b.referralCode
+      ? await queryOne(`SELECT id FROM shops WHERE referral_code = $1`, [String(b.referralCode).toUpperCase()])
+      : null;
+    const userId = id('u_');
+    const shopId = id('s_');
+    const slug = await uniqueSlug(slugify(b.slug || shopName));
+    const referralCode = await genRefCode();
+    let created;
+    try {
+      created = await withTransaction(async (client) => {
+        const u = (await client.query(
+          `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3) RETURNING *`,
+          [userId, email, hashPassword(password)],
+        )).rows[0];
+        const s = (await client.query(
+          `INSERT INTO shops (id, owner_id, name, slug, address, phone, bkash_number, payment_mode,
+             bkash_auto_print, auto_print, referral_code, referred_by, pricing, trial_ends_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14) RETURNING *`,
+          [
+            shopId, userId, shopName, slug,
+            String(b.address || ''), String(b.phone || ''),
+            String(b.bkashNumber || ''), ['bkash_number', 'bkash_pg'].includes(b.paymentMode) ? b.paymentMode : 'cash_only',
+            b.bkashAutoPrint !== false, b.autoPrint !== false,
+            referralCode, referredRow?.id || null,
+            JSON.stringify({ ...DEFAULT_PRICING }),
+            new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString(),
+          ],
+        )).rows[0];
+        return { u, s };
+      });
+    } catch (e) {
+      if (e.code === '23505') throw err('এই email দিয়ে আগেই account আছে। Login করুন।', 409);
+      throw e;
+    }
+    const token = await makeToken(userId, shopId);
+    return sendJson(res, 201, { ok: true, token, user: { email }, shop: shopFromRow(created.s) });
   }
   if (method === 'POST' && p === '/api/auth/login') {
     const b = await readBody(req);
     const email = String(b.email || '').trim().toLowerCase();
-    const user = store.users.find((u) => u.email === email);
+    const userRow = await queryOne(`SELECT * FROM users WHERE email = $1`, [email]);
+    const user = userRow ? userFromRow(userRow) : null;
     if (!user || !verifyPassword(b.password || '', user.passwordHash)) throw err('Email বা password ভুল।', 401);
-    const shop = store.shops.find((s) => s.ownerId === user.id);
-    const token = makeToken(user.id, shop.id);
+    const shopRow = await queryOne(`SELECT * FROM shops WHERE owner_id = $1`, [user.id]);
+    if (!shopRow) throw err('Email বা password ভুল।', 401);
+    const shop = shopFromRow(shopRow);
+    const token = await makeToken(user.id, shop.id);
     return sendJson(res, 200, { ok: true, token, user: { email }, shop });
   }
   if (p === '/api/auth/me' && method === 'GET') {
-    const a = authOwner(req);
+    const a = await authOwner(req);
     if (!a) throw err('Login প্রয়োজন।', 401);
     return sendJson(res, 200, { ok: true, user: { email: a.user.email }, shop: a.shop });
   }
   if (p === '/api/auth/google' && method === 'GET') {
-    // Google OAuth is enabled in production via GOOGLE_CLIENT_ID/SECRET env.
-    // Locally this explains the setup instead of failing silently.
     return sendJson(res, 200, {
       ok: true, configured: Boolean(process.env.GOOGLE_CLIENT_ID),
       message: process.env.GOOGLE_CLIENT_ID ? 'Google OAuth configured.' : 'Google login ekhono configure hoy nai — local e email/password diye account khulun, production e Google client id boslei cholbe.',
@@ -270,8 +303,9 @@ async function handleApi(req, res, url) {
   // ----- Public shop / customer -----
   const shopMatch = p.match(/^\/api\/public\/shops\/([^/]+)$/);
   if (shopMatch && method === 'GET') {
-    const shop = store.shops.find((s) => s.slug === shopMatch[1]);
-    if (!shop) throw err('দোকানটি পাওয়া যায়নি।', 404);
+    const shopRow = await queryOne(`SELECT * FROM shops WHERE slug = $1`, [shopMatch[1]]);
+    if (!shopRow) throw err('দোকানটি পাওয়া যায়নি।', 404);
+    const shop = shopFromRow(shopRow);
     return sendJson(res, 200, {
       ok: true,
       shop: {
@@ -284,8 +318,9 @@ async function handleApi(req, res, url) {
   }
   const orderMatch = p.match(/^\/api\/public\/shops\/([^/]+)\/orders$/);
   if (orderMatch && method === 'POST') {
-    const shop = store.shops.find((s) => s.slug === orderMatch[1]);
-    if (!shop) throw err('দোকানটি পাওয়া যায়নি।', 404);
+    const shopRow = await queryOne(`SELECT * FROM shops WHERE slug = $1`, [orderMatch[1]]);
+    if (!shopRow) throw err('দোকানটি পাওয়া যায়নি।', 404);
+    const shop = shopFromRow(shopRow);
     const b = await readBody(req);
     const base64 = String(b.fileBase64 || '').replace(/^data:.*;base64,/, '').replace(/\s+/g, '');
     if (!base64) throw err('PDF file দিন।');
@@ -322,19 +357,33 @@ async function handleApi(req, res, url) {
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const filePath = path.join(UPLOAD_DIR, `${orderId}.pdf`);
     await fs.writeFile(filePath, buffer);
-    const order = {
-      id: orderId, token: orderToken(), downloadToken: crypto.randomBytes(16).toString('hex'), shopId: shop.id,
-      customerName: String(b.customerName || '').trim(), mobile: String(b.mobile || '').trim(),
-      fileName: String(b.fileName || 'document.pdf'), filePath, fileSize: buffer.length, fileDeletedAt: null,
-      orderType, certificate, sheetPaper,
-      pages, rangeCount, pageRange: orderType === 'pdf' ? String(b.pageRange || '') : '', colorMode, paperSize, copies, duplex,
-      ...pricingCalc, paymentMethod, paymentStatus, status, released,
-      tranxId: String(b.tranxId || ''), senderNumber: String(b.senderNumber || ''),
-      deviceId: null, printerName: '', createdAt: now(), updatedAt: now(),
-    };
-    store.orders.push(order); saveStore();
+    let order;
+    try {
+      const row = await queryOne(
+        `INSERT INTO orders (id, token, download_token, shop_id, customer_name, mobile, file_name, file_path,
+           file_size, order_type, certificate, sheet_paper, pages, range_count, page_range, color_mode,
+           paper_size, copies, duplex, rate, printed_sides, discount, total, payment_method,
+           payment_status, status, released, tranx_id, sender_number)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+         RETURNING *`,
+        [
+          orderId, await orderToken(), crypto.randomBytes(16).toString('hex'), shop.id,
+          String(b.customerName || '').trim(), String(b.mobile || '').trim(),
+          String(b.fileName || 'document.pdf'), filePath, buffer.length,
+          orderType, certificate ? JSON.stringify(certificate) : null, sheetPaper,
+          pages, rangeCount, orderType === 'pdf' ? String(b.pageRange || '') : '', colorMode,
+          paperSize, copies, duplex, pricingCalc.rate, pricingCalc.printedSides,
+          pricingCalc.discount, pricingCalc.total, paymentMethod, paymentStatus, status, released,
+          String(b.tranxId || ''), String(b.senderNumber || ''),
+        ],
+      );
+      order = orderFromRow(row);
+    } catch (e) {
+      await fs.unlink(filePath).catch(() => {});
+      throw e;
+    }
     return sendJson(res, 201, {
-      ok: true, order: publicOrder(order),
+      ok: true, order: await publicOrder(order),
       payment: paymentMethod === 'bkash' && shop.paymentMode === 'bkash_pg'
         ? { mode: 'bkash_pg', demo: !process.env.BKASH_BASE_URL, message: 'বিকাশ পেমেন্ট সম্পন্ন করে callback পাঠান।' }
         : null,
@@ -342,33 +391,42 @@ async function handleApi(req, res, url) {
   }
   const trackMatch = p.match(/^\/api\/public\/orders\/([^/]+)$/);
   if (trackMatch && method === 'GET') {
-    const order = store.orders.find((o) => o.token === trackMatch[1]);
-    if (!order) throw err('Order পাওয়া যায়নি।', 404);
-    const shop = store.shops.find((s) => s.id === order.shopId);
-    return sendJson(res, 200, { ok: true, order: publicOrder(order), shopName: shop?.name || '' });
+    const orderRow = await queryOne(`SELECT * FROM orders WHERE token = $1`, [trackMatch[1]]);
+    if (!orderRow) throw err('Order পাওয়া যায়নি।', 404);
+    const order = orderFromRow(orderRow);
+    const shopRow = await queryOne(`SELECT name FROM shops WHERE id = $1`, [order.shopId]);
+    return sendJson(res, 200, { ok: true, order: await publicOrder(order), shopName: shopRow?.name || '' });
   }
   const bkashCb = p.match(/^\/api\/public\/orders\/([^/]+)\/bkash-callback$/);
   if (bkashCb && method === 'POST') {
-    const order = store.orders.find((o) => o.token === bkashCb[1]);
-    if (!order) throw err('Order পাওয়া যায়নি।', 404);
+    const orderRow = await queryOne(`SELECT * FROM orders WHERE token = $1`, [bkashCb[1]]);
+    if (!orderRow) throw err('Order পাওয়া যায়নি।', 404);
+    const order = orderFromRow(orderRow);
     const b = await readBody(req);
-    // Production: verify paymentId with bKash execute API when BKASH_* env is set.
-    // Local/demo mode: accept the success callback and queue automatically.
     if (b.success === false || b.status === 'failure') throw err('বিকাশ পেমেন্ট সফল হয়নি।', 402);
-    order.tranxId = String(b.tranxId || order.tranxId || 'BKASH-DEMO');
-    order.paymentStatus = process.env.BKASH_BASE_URL ? 'paid' : 'paid_demo';
-    order.status = 'QUEUED';
-    const cbShop = store.shops.find((s) => s.id === order.shopId);
-    order.released = cbShop?.autoPrint !== false;
-    order.updatedAt = now(); saveStore();
-    return sendJson(res, 200, { ok: true, order: publicOrder(order) });
+    const cbShopRow = await queryOne(`SELECT auto_print FROM shops WHERE id = $1`, [order.shopId]);
+    const updated = await queryOne(
+      `UPDATE orders SET tranx_id = $1, payment_status = $2, status = 'QUEUED', released = $3,
+         updated_at = clock_timestamp() WHERE id = $4 RETURNING *`,
+      [
+        String(b.tranxId || order.tranxId || 'BKASH-DEMO'),
+        process.env.BKASH_BASE_URL ? 'paid' : 'paid_demo',
+        cbShopRow?.auto_print !== false,
+        order.id,
+      ],
+    );
+    return sendJson(res, 200, { ok: true, order: await publicOrder(orderFromRow(updated)) });
   }
 
   // Public file download via QR (customer scans with phone camera).
   const downloadMatch = p.match(/^\/api\/download\/([^/]+)\/([^/]+)$/) || p.match(/^\/download\/([^/]+)\/([^/]+)$/);
   if (downloadMatch && method === 'GET') {
-    const order = store.orders.find((o) => o.token === downloadMatch[1] && o.downloadToken === downloadMatch[2]);
-    if (!order) throw err('File পাওয়া যায়নি। QR টি ঠিকমতো স্ক্যান হয়েছে কিনা দেখুন।', 404);
+    const orderRow = await queryOne(
+      `SELECT * FROM orders WHERE token = $1 AND download_token = $2`,
+      [downloadMatch[1], downloadMatch[2]],
+    );
+    if (!orderRow) throw err('File পাওয়া যায়নি। QR টি ঠিকমতো স্ক্যান হয়েছে কিনা দেখুন।', 404);
+    const order = orderFromRow(orderRow);
     if (order.fileDeletedAt || !order.filePath) {
       return sendJson(res, 410, { ok: false, error: 'এই file টি প্রিন্টের পর মুছে ফেলা হয়েছে (privacy)।' });
     }
@@ -382,9 +440,6 @@ async function handleApi(req, res, url) {
 
   // ----- Agent (device) -----
   if ((method === 'GET' || method === 'HEAD') && p === '/api/agent/download') {
-    // Serve the built desktop app (PrintKori-Agent.exe). Build it with:
-    //   cd agent-desktop && npm install && npm run build:win
-    // The exe then lives in agent-desktop/dist/ (or drop it in agent-download/).
     const candidates = [
       process.env.AGENT_EXE_PATH || '',
       path.join(ROOT, 'agent-download', 'PrintKori-Agent.exe'),
@@ -416,44 +471,64 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && p === '/api/agent/pair') {
     const b = await readBody(req);
     const code = String(b.code || '').trim();
-    const pairing = store.pairingCodes.find((c) => c.code === code && new Date(c.expiresAt) > new Date());
-    if (!pairing) throw err('Pairing code ভুল বা মেয়াদ শেষ। Dashboard theke notun code নিন (15 min).', 401);
-    store.pairingCodes = store.pairingCodes.filter((c) => c !== pairing);
-    const token = crypto.randomBytes(32).toString('hex');
-    const device = {
-      id: id('d_'), shopId: pairing.shopId, name: String(b.deviceName || 'Shop computer'),
-      tokenHash: sha256(token), lastSeenAt: now(), createdAt: now(),
-    };
-    store.devices.push(device);
-    for (const pr of Array.isArray(b.printers) ? b.printers : []) {
-      store.printers.push({
-        id: id('p_'), shopId: pairing.shopId, deviceId: device.id, name: String(pr.name),
-        driver: String(pr.driver || ''), isColor: Boolean(pr.isColor ?? /color/i.test(String(pr.name))),
-        enabled: false, offline: Boolean(pr.offline), statusLabel: String(pr.statusLabel || ''),
-      });
-    }
-    saveStore();
-    return sendJson(res, 200, { ok: true, deviceToken: token, device: { id: device.id, name: device.name } });
+    const created = await withTransaction(async (client) => {
+      const pairing = (await client.query(
+        `SELECT * FROM pairing_codes WHERE code = $1 AND expires_at > clock_timestamp() FOR UPDATE`,
+        [code],
+      )).rows[0];
+      if (!pairing) throw err('Pairing code ভুল বা মেয়াদ শেষ। Dashboard theke notun code নিন (15 min).', 401);
+      await client.query(`DELETE FROM pairing_codes WHERE code = $1`, [code]);
+      const token = crypto.randomBytes(32).toString('hex');
+      const deviceId = id('d_');
+      const dev = (await client.query(
+        `INSERT INTO devices (id, shop_id, name, token_hash, last_seen_at) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [deviceId, pairing.shop_id, String(b.deviceName || 'Shop computer'), sha256(token), now()],
+      )).rows[0];
+      for (const pr of Array.isArray(b.printers) ? b.printers : []) {
+        await client.query(
+          `INSERT INTO printers (id, shop_id, device_id, name, driver, is_color, enabled, offline, status_label)
+           VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8)`,
+          [
+            id('p_'), pairing.shop_id, deviceId, String(pr.name),
+            String(pr.driver || ''), Boolean(pr.isColor ?? /color/i.test(String(pr.name))),
+            Boolean(pr.offline), String(pr.statusLabel || ''),
+          ],
+        );
+      }
+      return { token, dev };
+    });
+    return sendJson(res, 200, { ok: true, deviceToken: created.token, device: { id: created.dev.id, name: created.dev.name } });
   }
-  const agentAuth = (req) => {
+  async function agentAuth(req) {
     const h = req.headers.authorization || '';
     const token = h.startsWith('Bearer ') ? h.slice(7) : (req.headers['x-device-token'] || '');
-    return store.devices.find((d) => d.tokenHash === sha256(token)) || null;
-  };
+    if (!token) return null;
+    const row = await queryOne(`SELECT * FROM devices WHERE token_hash = $1`, [sha256(String(token))]);
+    return row ? deviceFromRow(row) : null;
+  }
   if (p.startsWith('/api/agent/') && method !== 'POST') { /* GET handled below */ }
   if (method === 'GET' && p === '/api/agent/devices') {
-    const device = agentAuth(req);
+    const device = await agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
-    device.lastSeenAt = now();
-    const devices = store.devices.filter((d) => d.shopId === device.shopId).map((d) => ({
-      id: d.id, name: d.name, lastSeenAt: d.lastSeenAt,
-      online: Date.now() - new Date(d.lastSeenAt).getTime() < 120000,
-      isSelf: d.id === device.id,
-      printers: store.printers.filter((pr) => pr.deviceId === d.id).map((pr) => ({
-        id: pr.id, name: pr.name, enabled: pr.enabled, offline: Boolean(pr.offline), isColor: Boolean(pr.isColor),
-      })),
-    }));
-    saveStore();
+    await query(`UPDATE devices SET last_seen_at = clock_timestamp() WHERE id = $1`, [device.id]);
+    const devRows = await query(`SELECT * FROM devices WHERE shop_id = $1 ORDER BY created_at ASC`, [device.shopId]);
+    const printerRows = await query(`SELECT * FROM printers WHERE shop_id = $1 ORDER BY created_at ASC`, [device.shopId]);
+    const printersByDevice = new Map();
+    for (const r of printerRows.map(printerFromRow)) {
+      if (!printersByDevice.has(r.deviceId)) printersByDevice.set(r.deviceId, []);
+      printersByDevice.get(r.deviceId).push(r);
+    }
+    const devices = devRows.map((r) => {
+      const d = deviceFromRow(r);
+      return {
+        id: d.id, name: d.name, lastSeenAt: d.id === device.id ? now() : d.lastSeenAt,
+        online: Date.now() - new Date(d.id === device.id ? now() : d.lastSeenAt).getTime() < 120000,
+        isSelf: d.id === device.id,
+        printers: (printersByDevice.get(d.id) || []).map((pr) => ({
+          id: pr.id, name: pr.name, enabled: pr.enabled, offline: Boolean(pr.offline), isColor: Boolean(pr.isColor),
+        })),
+      };
+    });
     return sendJson(res, 200, {
       ok: true, devices,
       totalDevices: devices.length,
@@ -462,44 +537,75 @@ async function handleApi(req, res, url) {
     });
   }
   if (method === 'POST' && p === '/api/agent/heartbeat') {
-    const device = agentAuth(req);
+    const device = await agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
     const b = await readBody(req);
-    device.lastSeenAt = now();
+    await query(`UPDATE devices SET last_seen_at = clock_timestamp() WHERE id = $1`, [device.id]);
     for (const pr of Array.isArray(b.printers) ? b.printers : []) {
-      let row = store.printers.find((x) => x.deviceId === device.id && x.name === pr.name);
-      if (!row) {
-        row = { id: id('p_'), shopId: device.shopId, deviceId: device.id, name: String(pr.name), driver: '', isColor: Boolean(pr.isColor), enabled: false };
-        store.printers.push(row);
+      const existingRow = await queryOne(
+        `SELECT * FROM printers WHERE device_id = $1 AND name = $2`,
+        [device.id, String(pr.name)],
+      );
+      const existing = existingRow ? printerFromRow(existingRow) : null;
+      const driver = String(pr.driver || existing?.driver || '');
+      const offline = Boolean(pr.offline);
+      const statusLabel = String(pr.statusLabel || '');
+      const paperSizes = pr.paperSizes ?? existing?.paperSizes ?? null;
+      if (!existing) {
+        await query(
+          `INSERT INTO printers (id, shop_id, device_id, name, driver, is_color, enabled, offline, status_label, paper_sizes)
+           VALUES ($1,$2,$3,$4,$5,$6,FALSE,$7,$8,$9::jsonb)`,
+          [id('p_'), device.shopId, device.id, String(pr.name), driver, Boolean(pr.isColor), offline, statusLabel, paperSizes ? JSON.stringify(paperSizes) : null],
+        );
+      } else {
+        await query(
+          `UPDATE printers SET driver = $1, offline = $2, status_label = $3, paper_sizes = $4::jsonb WHERE id = $5`,
+          [driver, offline, statusLabel, paperSizes ? JSON.stringify(paperSizes) : null, existing.id],
+        );
       }
-      row.driver = String(pr.driver || row.driver || ''); row.offline = Boolean(pr.offline);
-      row.statusLabel = String(pr.statusLabel || ''); row.paperSizes = pr.paperSizes || row.paperSizes;
     }
-    saveStore();
     return sendJson(res, 200, { ok: true });
   }
   if (method === 'GET' && p === '/api/agent/jobs/next') {
-    const device = agentAuth(req);
+    const device = await agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
-    device.lastSeenAt = now();
-    const queued = store.orders.filter((o) => o.shopId === device.shopId && o.status === 'QUEUED' && o.released !== false && !o.fileDeletedAt)
-      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
-    for (const order of queued) {
-      const printer = suitablePrinter(device.id, order);
-      if (!printer || printerBusy(device.id, printer.name)) continue;
-      order.status = 'PRINTING'; order.deviceId = device.id; order.printerName = printer.name; order.updatedAt = now();
-      saveStore();
-      return sendJson(res, 200, { ok: true, job: { ...publicOrder(order), downloadUrl: `/api/agent/jobs/${order.id}/file` } });
+    await query(`UPDATE devices SET last_seen_at = clock_timestamp() WHERE id = $1`, [device.id]);
+    const job = await withTransaction(async (client) => {
+      const tq = async (t, params) => (await client.query(t, params)).rows;
+      const candidates = await tq(
+        `SELECT * FROM orders WHERE shop_id = $1 AND status = 'QUEUED' AND released = TRUE
+           AND file_deleted_at IS NULL ORDER BY created_at ASC FOR UPDATE SKIP LOCKED`,
+        [device.shopId],
+      );
+      for (const row of candidates) {
+        const order = orderFromRow(row);
+        const printer = await suitablePrinter(tq, device.id, order);
+        if (!printer || (await printerBusy(tq, device.id, printer.name))) continue;
+        const upd = (await client.query(
+          `UPDATE orders SET status = 'PRINTING', device_id = $1, printer_name = $2, updated_at = clock_timestamp()
+           WHERE id = $3 RETURNING *`,
+          [device.id, printer.name, order.id],
+        )).rows[0];
+        return orderFromRow(upd);
+      }
+      return null;
+    });
+    if (job) {
+      return sendJson(res, 200, { ok: true, job: { ...(await publicOrder(job)), downloadUrl: `/api/agent/jobs/${job.id}/file` } });
     }
-    saveStore();
     return sendJson(res, 200, { ok: true, job: null });
   }
   const jobFile = p.match(/^\/api\/agent\/jobs\/([^/]+)\/file$/);
   if (jobFile && method === 'GET') {
-    const device = agentAuth(req);
+    const device = await agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
-    const order = store.orders.find((o) => o.id === jobFile[1] && o.shopId === device.shopId);
-    if (!order || order.fileDeletedAt) throw err('File পাওয়া যায়নি।', 404);
+    const orderRow = await queryOne(
+      `SELECT * FROM orders WHERE id = $1 AND shop_id = $2`,
+      [jobFile[1], device.shopId],
+    );
+    if (!orderRow) throw err('File পাওয়া যায়নি।', 404);
+    const order = orderFromRow(orderRow);
+    if (order.fileDeletedAt) throw err('File পাওয়া যায়নি।', 404);
     const data = await fs.readFile(order.filePath);
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/pdf');
@@ -509,125 +615,194 @@ async function handleApi(req, res, url) {
   }
   const jobAck = p.match(/^\/api\/agent\/jobs\/([^/]+)\/ack$/);
   if (jobAck && method === 'POST') {
-    const device = agentAuth(req);
+    const device = await agentAuth(req);
     if (!device) throw err('Agent token ভুল।', 401);
     const b = await readBody(req);
-    const order = store.orders.find((o) => o.id === jobAck[1] && o.shopId === device.shopId);
-    if (!order) throw err('Job পাওয়া যায়নি।', 404);
-    order.updatedAt = now();
+    const orderRow = await queryOne(
+      `SELECT * FROM orders WHERE id = $1 AND shop_id = $2`,
+      [jobAck[1], device.shopId],
+    );
+    if (!orderRow) throw err('Job পাওয়া যায়নি।', 404);
+    const order = orderFromRow(orderRow);
+    let updated;
     if (b.status === 'printed') {
-      order.status = 'PRINTED';
-      await deleteOrderFile(order);
+      if (order.filePath) await fs.unlink(order.filePath).catch(() => {});
+      updated = await queryOne(
+        `UPDATE orders SET status = 'PRINTED', file_deleted_at = clock_timestamp(), updated_at = clock_timestamp()
+         WHERE id = $1 RETURNING *`,
+        [order.id],
+      );
     } else {
-      order.status = b.retry === false ? 'FAILED' : 'QUEUED';
-      order.lastError = String(b.error || 'Print failed'); order.deviceId = null; order.printerName = '';
-      if (order.status === 'FAILED') await deleteOrderFile(order);
+      const failed = b.retry === false;
+      if (failed && order.filePath) await fs.unlink(order.filePath).catch(() => {});
+      updated = await queryOne(
+        `UPDATE orders SET status = $1, last_error = $2, device_id = NULL, printer_name = '',
+           file_deleted_at = CASE WHEN $3 THEN clock_timestamp() ELSE file_deleted_at END,
+           updated_at = clock_timestamp() WHERE id = $4 RETURNING *`,
+        [failed ? 'FAILED' : 'QUEUED', String(b.error || 'Print failed'), failed, order.id],
+      );
     }
-    saveStore();
-    return sendJson(res, 200, { ok: true, order: publicOrder(order) });
+    return sendJson(res, 200, { ok: true, order: await publicOrder(orderFromRow(updated)) });
   }
 
   // ----- Owner dashboard -----
   if (p.startsWith('/api/owner/')) {
-    const a = authOwner(req);
+    const a = await authOwner(req);
     if (!a) throw err('Login প্রয়োজন।', 401);
     const { shop } = a;
     if (method === 'GET' && p === '/api/owner/orders') {
-      const list = store.orders.filter((o) => o.shopId === shop.id)
-        .sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt)).slice(0, 200).map(publicOrder);
+      const rows = await query(
+        `SELECT * FROM orders WHERE shop_id = $1 ORDER BY created_at DESC LIMIT 200`,
+        [shop.id],
+      );
+      const queueMap = await queueIdsForShop(shop.id);
+      const list = [];
+      for (const r of rows) list.push(await publicOrder(orderFromRow(r), queueMap));
       return sendJson(res, 200, { ok: true, orders: list });
     }
     if (method === 'POST' && p === '/api/owner/orders/release') {
       const b = await readBody(req);
       const ids = Array.isArray(b.ids) ? b.ids : [];
-      const releasedOrders = [];
+      const releasedRows = [];
       for (const oid of ids) {
-        const order = store.orders.find((o) => o.id === oid && o.shopId === shop.id);
-        if (!order) continue;
+        const row = await queryOne(`SELECT * FROM orders WHERE id = $1 AND shop_id = $2`, [oid, shop.id]);
+        if (!row) continue;
+        const order = orderFromRow(row);
         if (['CASH_PENDING', 'PAYMENT_CLAIMED', 'PAYMENT_PENDING'].includes(order.status) || order.status === 'QUEUED') {
-          if (order.paymentStatus === 'claimed') order.paymentStatus = 'paid_number';
-          if (order.status === 'PAYMENT_PENDING') order.paymentStatus = 'paid_manual_release';
-          order.status = 'QUEUED'; order.released = true; order.updatedAt = now();
-          releasedOrders.push(publicOrder(order));
+          const paymentStatus = order.paymentStatus === 'claimed' ? 'paid_number'
+            : order.status === 'PAYMENT_PENDING' ? 'paid_manual_release' : order.paymentStatus;
+          const upd = await queryOne(
+            `UPDATE orders SET payment_status = $1, status = 'QUEUED', released = TRUE, updated_at = clock_timestamp()
+             WHERE id = $2 RETURNING *`,
+            [paymentStatus, order.id],
+          );
+          releasedRows.push(orderFromRow(upd));
         }
       }
-      saveStore();
+      const queueMap = await queueIdsForShop(shop.id);
+      const releasedOrders = [];
+      for (const o of releasedRows) releasedOrders.push(await publicOrder(o, queueMap));
       return sendJson(res, 200, { ok: true, released: releasedOrders });
     }
     if (method === 'GET' && p === '/api/owner/subscription') {
-      const claims = (store.subscriptionClaims || []).filter((c) => c.shopId === shop.id)
-        .sort((x, y) => new Date(y.createdAt) - new Date(x.createdAt));
-      return sendJson(res, 200, { ok: true, claims, trialEndsAt: shop.trialEndsAt, monthlyFee: 300 });
+      const rows = await query(
+        `SELECT * FROM subscription_claims WHERE shop_id = $1 ORDER BY created_at DESC`,
+        [shop.id],
+      );
+      return sendJson(res, 200, { ok: true, claims: rows.map(claimFromRow), trialEndsAt: shop.trialEndsAt, monthlyFee: 300 });
     }
     if (method === 'POST' && p === '/api/owner/subscription/claim') {
       const b = await readBody(req);
       const months = Math.min(24, Math.max(1, parseInt(b.months, 10) || 1));
       const discount = months >= 12 ? 0.15 : months >= 6 ? 0.10 : months >= 3 ? 0.05 : 0;
       const amount = Math.round(months * 300 * (1 - discount));
-      const claim = {
-        id: id('sub_'), shopId: shop.id, months, amount,
-        tranxId: String(b.tranxId || '').trim(), senderNumber: String(b.senderNumber || '').trim(),
-        status: 'PENDING', createdAt: now(),
-      };
-      if (!claim.tranxId) throw err('TranxID দিন।');
-      (store.subscriptionClaims ||= []).push(claim); saveStore();
-      return sendJson(res, 201, { ok: true, claim });
+      const tranxId = String(b.tranxId || '').trim();
+      if (!tranxId) throw err('TranxID দিন।');
+      const row = await queryOne(
+        `INSERT INTO subscription_claims (id, shop_id, months, amount, tranx_id, sender_number, status)
+         VALUES ($1,$2,$3,$4,$5,$6,'PENDING') RETURNING *`,
+        [id('sub_'), shop.id, months, amount, tranxId, String(b.senderNumber || '').trim()],
+      );
+      return sendJson(res, 201, { ok: true, claim: claimFromRow(row) });
     }
     if (method === 'GET' && p === '/api/owner/referral') {
-      const code = ensureRefCode(shop);
-      const referred = store.shops.filter((s) => s.referredBy === shop.id)
-        .map((s) => ({ id: s.id, name: s.name, createdAt: s.createdAt }));
+      const code = await ensureRefCode(shop);
+      const rows = await query(
+        `SELECT id, name, created_at FROM shops WHERE referred_by = $1 ORDER BY created_at ASC`,
+        [shop.id],
+      );
+      const referred = rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at?.toISOString?.() || r.created_at }));
       return sendJson(res, 200, { ok: true, code, referred, bonus: referred.length * 300 });
     }
     const approve = p.match(/^\/api\/owner\/orders\/([^/]+)\/(approve|reject|cancel)$/);
     if (approve && method === 'POST') {
-      const order = store.orders.find((o) => o.id === approve[1] && o.shopId === shop.id);
-      if (!order) throw err('Order পাওয়া যায়নি।', 404);
-      order.updatedAt = now();
+      const orderRow = await queryOne(
+        `SELECT * FROM orders WHERE id = $1 AND shop_id = $2`,
+        [approve[1], shop.id],
+      );
+      if (!orderRow) throw err('Order পাওয়া যায়নি।', 404);
+      const order = orderFromRow(orderRow);
+      let updated;
       if (approve[2] === 'approve') {
-        if (order.paymentStatus === 'claimed') order.paymentStatus = 'paid_number';
-        order.status = 'QUEUED';
-        order.released = shop.autoPrint !== false;
-      } else if (approve[2] === 'reject') { order.status = 'REJECTED'; await deleteOrderFile(order); }
-      else { order.status = 'CANCELLED'; await deleteOrderFile(order); }
-      saveStore();
-      return sendJson(res, 200, { ok: true, order: publicOrder(order) });
+        updated = await queryOne(
+          `UPDATE orders SET payment_status = $1, status = 'QUEUED', released = $2, updated_at = clock_timestamp()
+           WHERE id = $3 RETURNING *`,
+          [order.paymentStatus === 'claimed' ? 'paid_number' : order.paymentStatus, shop.autoPrint !== false, order.id],
+        );
+      } else {
+        if (order.filePath) await fs.unlink(order.filePath).catch(() => {});
+        updated = await queryOne(
+          `UPDATE orders SET status = $1,
+             file_deleted_at = CASE WHEN $2 THEN clock_timestamp() ELSE file_deleted_at END,
+             updated_at = clock_timestamp() WHERE id = $3 RETURNING *`,
+          [approve[2] === 'reject' ? 'REJECTED' : 'CANCELLED', Boolean(order.filePath), order.id],
+        );
+      }
+      return sendJson(res, 200, { ok: true, order: await publicOrder(orderFromRow(updated)) });
     }
     if (method === 'PATCH' && p === '/api/owner/shop') {
       const b = await readBody(req);
-      if (b.name) shop.name = String(b.name);
-      if (b.address !== undefined) shop.address = String(b.address);
-      if (b.phone !== undefined) shop.phone = String(b.phone);
-      if (b.bkashNumber !== undefined) shop.bkashNumber = String(b.bkashNumber);
-      if (['cash_only', 'bkash_number', 'bkash_pg'].includes(b.paymentMode)) shop.paymentMode = b.paymentMode;
-      if (b.bkashAutoPrint !== undefined) shop.bkashAutoPrint = Boolean(b.bkashAutoPrint);
-      if (b.autoPrint !== undefined) shop.autoPrint = Boolean(b.autoPrint);
-      if (b.pricing) shop.pricing = { ...shop.pricing, ...Object.fromEntries(Object.entries(b.pricing).map(([k, v]) => [k, Number(v) || 0])) };
-      shop.updatedAt = now(); saveStore();
-      return sendJson(res, 200, { ok: true, shop });
+      const fields = {
+        name: shop.name, address: shop.address, phone: shop.phone,
+        bkashNumber: shop.bkashNumber, paymentMode: shop.paymentMode,
+        bkashAutoPrint: shop.bkashAutoPrint, autoPrint: shop.autoPrint, pricing: shop.pricing,
+      };
+      if (b.name) fields.name = String(b.name);
+      if (b.address !== undefined) fields.address = String(b.address);
+      if (b.phone !== undefined) fields.phone = String(b.phone);
+      if (b.bkashNumber !== undefined) fields.bkashNumber = String(b.bkashNumber);
+      if (['cash_only', 'bkash_number', 'bkash_pg'].includes(b.paymentMode)) fields.paymentMode = b.paymentMode;
+      if (b.bkashAutoPrint !== undefined) fields.bkashAutoPrint = Boolean(b.bkashAutoPrint);
+      if (b.autoPrint !== undefined) fields.autoPrint = Boolean(b.autoPrint);
+      if (b.pricing) fields.pricing = { ...shop.pricing, ...Object.fromEntries(Object.entries(b.pricing).map(([k, v]) => [k, Number(v) || 0])) };
+      const updated = await queryOne(
+        `UPDATE shops SET name = $1, address = $2, phone = $3, bkash_number = $4, payment_mode = $5,
+           bkash_auto_print = $6, auto_print = $7, pricing = $8::jsonb, updated_at = clock_timestamp()
+         WHERE id = $9 RETURNING *`,
+        [fields.name, fields.address, fields.phone, fields.bkashNumber, fields.paymentMode,
+          fields.bkashAutoPrint, fields.autoPrint, JSON.stringify(fields.pricing), shop.id],
+      );
+      return sendJson(res, 200, { ok: true, shop: shopFromRow(updated) });
     }
     if (method === 'GET' && p === '/api/owner/devices') {
-      const devices = store.devices.filter((d) => d.shopId === shop.id).map((d) => ({ id: d.id, name: d.name, lastSeenAt: d.lastSeenAt, createdAt: d.createdAt }));
-      const printers = store.printers.filter((pr) => pr.shopId === shop.id)
-        .map(({ tokenHash, ...rest }) => rest);
+      const devRows = await query(
+        `SELECT id, name, last_seen_at, created_at FROM devices WHERE shop_id = $1 ORDER BY created_at ASC`,
+        [shop.id],
+      );
+      const devices = devRows.map((r) => ({
+        id: r.id, name: r.name,
+        lastSeenAt: r.last_seen_at?.toISOString?.() || r.last_seen_at,
+        createdAt: r.created_at?.toISOString?.() || r.created_at,
+      }));
+      const printerRows = await query(`SELECT * FROM printers WHERE shop_id = $1 ORDER BY created_at ASC`, [shop.id]);
+      const printers = printerRows.map(printerFromRow);
       return sendJson(res, 200, { ok: true, devices, printers });
     }
     if (method === 'POST' && p === '/api/owner/devices/pairing-code') {
-      const code = String(Math.floor(100000 + Math.random() * 900000));
+      let code;
+      do { code = String(Math.floor(100000 + Math.random() * 900000)); }
+      while (await queryOne(`SELECT 1 AS x FROM pairing_codes WHERE code = $1`, [code]));
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-      store.pairingCodes = store.pairingCodes.filter((c) => !(c.shopId === shop.id));
-      store.pairingCodes.push({ code, shopId: shop.id, expiresAt }); saveStore();
+      await query(`DELETE FROM pairing_codes WHERE shop_id = $1`, [shop.id]);
+      await query(`INSERT INTO pairing_codes (code, shop_id, expires_at) VALUES ($1,$2,$3)`, [code, shop.id, expiresAt]);
       return sendJson(res, 201, { ok: true, code, expiresAt });
     }
     const printerPatch = p.match(/^\/api\/owner\/printers\/([^/]+)$/);
     if (printerPatch && method === 'PATCH') {
-      const printer = store.printers.find((pr) => pr.id === printerPatch[1] && pr.shopId === shop.id);
-      if (!printer) throw err('Printer পাওয়া যায়নি।', 404);
+      const printerRow = await queryOne(
+        `SELECT * FROM printers WHERE id = $1 AND shop_id = $2`,
+        [printerPatch[1], shop.id],
+      );
+      if (!printerRow) throw err('Printer পাওয়া যায়নি।', 404);
+      const printer = printerFromRow(printerRow);
       const b = await readBody(req);
-      if (b.enabled !== undefined) printer.enabled = Boolean(b.enabled);
-      if (b.isColor !== undefined) printer.isColor = Boolean(b.isColor);
-      saveStore();
-      return sendJson(res, 200, { ok: true, printer });
+      const enabled = b.enabled !== undefined ? Boolean(b.enabled) : printer.enabled;
+      const isColor = b.isColor !== undefined ? Boolean(b.isColor) : printer.isColor;
+      const updated = await queryOne(
+        `UPDATE printers SET enabled = $1, is_color = $2 WHERE id = $3 RETURNING *`,
+        [enabled, isColor, printer.id],
+      );
+      return sendJson(res, 200, { ok: true, printer: printerFromRow(updated) });
     }
     throw err('Unknown owner endpoint.', 404);
   }
@@ -646,8 +821,6 @@ async function serveStatic(req, res, url) {
   if (file.startsWith(DIST_DIR) && fsSync.existsSync(file) && fsSync.statSync(file).isFile()) {
     res.statusCode = 200;
     res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
-    // Hashed build assets can be cached forever; everything else (index.html,
-    // public files) must revalidate so updates reach phones immediately.
     res.setHeader('Cache-Control', clean.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache');
     return res.end(await fs.readFile(file));
   }
@@ -657,7 +830,9 @@ async function serveStatic(req, res, url) {
   return res.end(await fs.readFile(path.join(DIST_DIR, 'index.html')));
 }
 
-await loadStore();
+await initDb();
+await fs.mkdir(UPLOAD_DIR, { recursive: true });
+cleanupOldFiles().catch(() => {});
 setInterval(() => { cleanupOldFiles().catch(() => {}); }, 3600 * 1000);
 
 const server = http.createServer(async (req, res) => {
@@ -671,6 +846,9 @@ const server = http.createServer(async (req, res) => {
     else res.end();
   }
 });
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`PrintKori backend: http://localhost:${PORT}  (shops: ${store.shops.length}, orders: ${store.orders.length})`);
+server.listen(PORT, '0.0.0.0', async () => {
+  const counts = await queryOne(
+    `SELECT (SELECT count(*) FROM shops) AS shops, (SELECT count(*) FROM orders) AS orders`,
+  ).catch(() => null);
+  console.log(`PrintKori backend: http://localhost:${PORT}  (shops: ${counts?.shops ?? 0}, orders: ${counts?.orders ?? 0})`);
 });

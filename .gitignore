@@ -4,6 +4,7 @@ dist-ssr
 *.local
 backend/data/
 backend/uploads/
+backend/.pgdata/
 .DS_Store
 npm-debug.log*
 .env
