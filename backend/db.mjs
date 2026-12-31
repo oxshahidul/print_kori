@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS preferred_printer_id TEXT REFERENCES printers(id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS preferred_printer_name TEXT;
 CREATE INDEX IF NOT EXISTS orders_shop_status_created_idx ON orders (shop_id, status, created_at);
 CREATE INDEX IF NOT EXISTS orders_token_idx ON orders (token);
 CREATE INDEX IF NOT EXISTS orders_status_created_idx ON orders (status, created_at);
@@ -217,6 +219,8 @@ export function orderFromRow(r) {
     paymentMethod: r.payment_method, paymentStatus: r.payment_status, status: r.status,
     released: r.released, tranxId: r.tranx_id, senderNumber: r.sender_number,
     deviceId: r.device_id, printerName: r.printer_name,
+    preferredPrinterId: r.preferred_printer_id ?? null,
+    preferredPrinterName: r.preferred_printer_name || null,
     ...(r.last_error ? { lastError: r.last_error } : {}),
     createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
   };

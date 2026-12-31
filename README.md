@@ -33,7 +33,7 @@ Flow:
 6. Agent pairs with a 15-minute code, heartbeats printer list/status, prints queued PDFs serially via `pdf-to-printer` (reuse of `server/printBridge.js` spool logic), acks `PRINTED`/`FAILED`. Files are deleted after printing and never kept beyond 24h.
 7. Original single-user desk (documents/photos/certificates/editors, IndexedDB) is unchanged at `/desk` and the tool routes.
 
-Production (later, on your domain/hosting): install real PostgreSQL on the server, create a database/user, set `DATABASE_URL` in `.env`, then `npm.cmd run prod` builds `dist/` and the backend serves it on port 8787 with the API — put it behind your domain/reverse proxy and SSL. Swap local uploads for S3/R2 when you scale; the API shape stays the same.
+Production (later, on your domain/hosting): install real PostgreSQL on the server, create a database/user, set `DATABASE_URL` in `.env`, then `npm.cmd run prod` builds `dist/` and the backend serves it on port 8787 with the API — put it behind your domain/reverse proxy and SSL. For exact Word→PDF conversion (iLovePDF-style, no formatting loss) also install LibreOffice on the server (`apt install libreoffice-writer`); the backend uses it automatically when present (`SOFFICE_PATH` overrides the binary), and falls back to in-browser conversion otherwise. Swap local uploads for S3/R2 when you scale; the API shape stays the same.
 
 Local runtime data is git-ignored and never committed: local PostgreSQL data in `backend/.pgdata/` (dev only) and uploaded order files in `backend/uploads/`. A fresh clone starts with an empty database; register a shop at `/login` to begin.
 

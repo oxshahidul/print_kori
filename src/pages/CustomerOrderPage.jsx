@@ -125,7 +125,6 @@ export default function CustomerOrderPage() {
   const docInputRef = useRef(null);
   const imgInputRef = useRef(null);
 
-  const [contact, setContact] = useState({ customerName: '', mobile: '' });
   const [doc, setDoc] = useState({ colorMode: 'bw', paperSize: 'A4', copies: 1, duplex: false, pageRange: '' });
   const [img, setImg] = useState({
     // perSheet starts at the full 4R grid for passport3545 (4 cols x 2 rows).
@@ -143,6 +142,9 @@ export default function CustomerOrderPage() {
   const [certColor, setCertColor] = useState('color');
   const [certCopies, setCertCopies] = useState(1);
 
+  const [shopPrinters, setShopPrinters] = useState([]);
+  const [printersLoading, setPrintersLoading] = useState(true);
+  const [selectedPrinterId, setSelectedPrinterId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [tranxId, setTranxId] = useState('');
   const [senderNumber, setSenderNumber] = useState('');
@@ -158,6 +160,24 @@ export default function CustomerOrderPage() {
       })
       .catch((e) => setLoadError(e.message));
   }, [slug]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPrintersLoading(true);
+    cloudApi.getPublicPrinters(slug)
+      .then((r) => {
+        if (cancelled) return;
+        const list = r.printers || [];
+        setShopPrinters(list);
+        const selectable = list.filter((pr) => pr.online && !pr.offline);
+        if (selectable.length === 1) setSelectedPrinterId(selectable[0].id);
+      })
+      .catch(() => { if (!cancelled) setShopPrinters([]); })
+      .finally(() => { if (!cancelled) setPrintersLoading(false); });
+    return () => { cancelled = true; };
+  }, [slug]);
+
+  const selectablePrinters = shopPrinters.filter((pr) => pr.online && !pr.offline);
 
   useEffect(() => {
     if (!imgFile) { setImgPreview(''); setImgEl(null); setImgNatural(null); return undefined; }
@@ -382,6 +402,9 @@ export default function CustomerOrderPage() {
     setError('');
     setBusy(true);
     try {
+      if (selectablePrinters.length > 0 && !selectedPrinterId) {
+        throw new Error('একটি printer select করুন — উপরের printer list থেকে বাছুন।');
+      }
       let payload;
       if (type === 'pdf') {
         if (!pdfFile) throw new Error('একটি PDF বা Word file বাছুন।');
@@ -420,8 +443,8 @@ export default function CustomerOrderPage() {
         };
       }
       const res = await cloudApi.createPublicOrder(slug, {
-        customerName: contact.customerName, mobile: contact.mobile,
         paymentMethod, tranxId: tranxId.trim(), senderNumber: senderNumber.trim(),
+        printerId: selectedPrinterId || undefined,
         ...payload,
       });
       navigate(`/track/${res.order.token}`, { replace: true, state: { payment: res.payment } });
@@ -782,9 +805,53 @@ export default function CustomerOrderPage() {
             </>
           )}
 
-          <div className="grid gap-4 border-t border-teal-900/10 pt-5 sm:grid-cols-2">
-            <div><label className="label" htmlFor="cname">আপনার নাম *</label><input id="cname" required className={inputCls} value={contact.customerName} onChange={(e) => setContact({ ...contact, customerName: e.target.value })} placeholder="যেমন: আরিফ হোসেন" /></div>
-            <div><label className="label" htmlFor="mobile">মোবাইল নম্বর *</label><input id="mobile" required className={inputCls} value={contact.mobile} onChange={(e) => setContact({ ...contact, mobile: e.target.value })} placeholder="01XXX-XXXXXX" /></div>
+          <div className="border-t border-teal-900/10 pt-5">
+            <span className="label">প্রিন্টার বাছুন{selectablePrinters.length > 0 ? ' *' : ''}</span>
+            {printersLoading ? (
+              <p className="flex items-center gap-2 rounded-2xl border border-teal-900/10 bg-slate-50/70 px-4 py-3.5 text-sm font-semibold text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin text-teal-600" /> Printer list লোড হচ্ছে…
+              </p>
+            ) : shopPrinters.length === 0 ? (
+              <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-xs font-semibold leading-relaxed text-amber-800">
+                এই দোকানে এখন কোনো printer connected নেই — order দিলে দোকান থেকে printer assign করা হবে।
+              </p>
+            ) : (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Printer select">
+                  {shopPrinters.map((pr) => {
+                    const selectable = pr.online && !pr.offline;
+                    const selected = selectedPrinterId === pr.id;
+                    return (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        disabled={!selectable}
+                        onClick={() => setSelectedPrinterId(pr.id)}
+                        className={`rounded-3xl border px-4 py-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-teal-600 bg-teal-50 shadow-md shadow-teal-600/15' : 'border-teal-900/10 bg-white hover:border-teal-600/40'}`}
+                      >
+                        <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950">
+                          <Printer className="h-4 w-4 shrink-0 text-teal-700" />
+                          <span className="min-w-0 truncate">{pr.name}</span>
+                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${pr.isColor ? 'bg-fuchsia-100 text-fuchsia-700' : 'bg-slate-200 text-slate-600'}`}>
+                            {pr.isColor ? 'রঙিন' : 'সাদা-কালো'}
+                          </span>
+                        </span>
+                        <span className="mt-1 block text-[11px] font-semibold leading-relaxed text-slate-500">
+                          {pr.deviceName || 'এই দোকানের PC'} · {selectable ? 'connected' : pr.offline ? 'printer offline' : 'device offline'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectablePrinters.length === 0 && (
+                  <p className="mt-2 text-[11px] font-semibold leading-relaxed text-amber-700">
+                    এখন কোনো printer connected নেই — order দিলে দোকান থেকে printer assign করা হবে।
+                  </p>
+                )}
+              </>
+            )}
           </div>
 
           <div>

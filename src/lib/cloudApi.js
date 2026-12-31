@@ -31,6 +31,7 @@ export const cloudApi = {
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),
   me: () => request('/api/auth/me', { auth: true }),
   getPublicShop: (slug) => request(`/api/public/shops/${encodeURIComponent(slug)}`),
+  getPublicPrinters: (slug) => request(`/api/public/shops/${encodeURIComponent(slug)}/printers`),
   createPublicOrder: (slug, payload) => request(`/api/public/shops/${encodeURIComponent(slug)}/orders`, { method: 'POST', body: payload }),
   trackOrder: (token) => request(`/api/public/orders/${encodeURIComponent(token)}`),
   bkashCallback: (token, payload) => request(`/api/public/orders/${encodeURIComponent(token)}/bkash-callback`, { method: 'POST', body: payload }),

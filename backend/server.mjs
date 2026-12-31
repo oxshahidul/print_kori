@@ -10,6 +10,7 @@ import {
   initDb, query, queryOne, withTransaction,
   userFromRow, shopFromRow, orderFromRow, deviceFromRow, printerFromRow, claimFromRow,
 } from './db.mjs';
+import { convertWordToPdf, wordFileKind } from './wordPdf.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -229,6 +230,22 @@ async function handleApi(req, res, url) {
   if (method === 'OPTIONS') return sendJson(res, 204, {});
   if (p === '/api/health') return sendJson(res, 200, { ok: true, service: 'printkori', time: now() });
 
+  // Exact Word -> PDF conversion on the server (LibreOffice / MS Word),
+  // so uploaded .doc/.docx files convert without losing their formatting.
+  if (method === 'POST' && p === '/api/convert/word-to-pdf') {
+    const b = await readBody(req);
+    const base64 = String(b.fileBase64 || '').replace(/^data:.*;base64,/, '').replace(/\s+/g, '');
+    if (!base64) throw err('Word file দিন।');
+    const buffer = Buffer.from(base64, 'base64');
+    if (!buffer.length) throw err('File খালি।');
+    if (buffer.length > 30 * 1024 * 1024) throw err('File 30 MB এর বড়।', 413);
+    const kind = wordFileKind(buffer);
+    if (!kind) throw err('শুধু .doc / .docx file convert করা যাবে।', 400);
+    const { pdf, converter } = await convertWordToPdf(buffer, kind);
+    const pages = await countPdfPages(pdf);
+    return sendJson(res, 200, { ok: true, pdfBase64: pdf.toString('base64'), pages, converter });
+  }
+
   // ----- Auth -----
   if (method === 'POST' && p === '/api/auth/register') {
     const b = await readBody(req);
@@ -316,6 +333,25 @@ async function handleApi(req, res, url) {
       },
     });
   }
+  // Connected printers of a shop — the customer picks one before ordering.
+  const printersMatch = p.match(/^\/api\/public\/shops\/([^/]+)\/printers$/);
+  if (printersMatch && method === 'GET') {
+    const shopRow = await queryOne(`SELECT id FROM shops WHERE slug = $1`, [printersMatch[1]]);
+    if (!shopRow) throw err('দোকানটি পাওয়া যায়নি।', 404);
+    const rows = await query(
+      `SELECT p.*, d.name AS device_name, d.last_seen_at AS device_last_seen_at
+       FROM printers p JOIN devices d ON d.id = p.device_id
+       WHERE p.shop_id = $1 AND p.enabled = TRUE
+       ORDER BY d.name ASC, p.created_at ASC`,
+      [shopRow.id],
+    );
+    const printers = rows.map((r) => ({
+      id: r.id, name: r.name, isColor: r.is_color, offline: Boolean(r.offline),
+      driver: r.driver || '', deviceId: r.device_id, deviceName: r.device_name,
+      online: r.device_last_seen_at ? (Date.now() - new Date(r.device_last_seen_at).getTime() < 120000) : false,
+    }));
+    return sendJson(res, 200, { ok: true, printers });
+  }
   const orderMatch = p.match(/^\/api\/public\/shops\/([^/]+)\/orders$/);
   if (orderMatch && method === 'POST') {
     const shopRow = await queryOne(`SELECT * FROM shops WHERE slug = $1`, [orderMatch[1]]);
@@ -346,6 +382,18 @@ async function handleApi(req, res, url) {
       : null;
     const pricingCalc = calcAmount(shop, { colorMode, paperSize, copies, duplex, rangeCount, orderType, sheetPaper });
     const paymentMethod = b.paymentMethod === 'bkash' ? 'bkash' : 'cash';
+    // Customer-selected printer (must belong to this shop and be enabled).
+    let preferredPrinter = null;
+    const requestedPrinterId = String(b.printerId || '').trim();
+    if (requestedPrinterId) {
+      const prow = await queryOne(
+        `SELECT * FROM printers WHERE id = $1 AND shop_id = $2 AND enabled = TRUE`,
+        [requestedPrinterId, shop.id],
+      );
+      if (!prow) throw err('Printer টি বাছা যায়নি — আবার printer select করুন।', 400);
+      preferredPrinter = printerFromRow(prow);
+      if (preferredPrinter.offline) throw err('Printer টি এখন offline — অন্য printer বাছুন।', 400);
+    }
 
     let status = 'CASH_PENDING'; let paymentStatus = 'pending'; let released = false;
     if (paymentMethod === 'bkash') {
@@ -363,8 +411,8 @@ async function handleApi(req, res, url) {
         `INSERT INTO orders (id, token, download_token, shop_id, customer_name, mobile, file_name, file_path,
            file_size, order_type, certificate, sheet_paper, pages, range_count, page_range, color_mode,
            paper_size, copies, duplex, rate, printed_sides, discount, total, payment_method,
-           payment_status, status, released, tranx_id, sender_number)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)
+           payment_status, status, released, tranx_id, sender_number, preferred_printer_id, preferred_printer_name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
          RETURNING *`,
         [
           orderId, await orderToken(), crypto.randomBytes(16).toString('hex'), shop.id,
@@ -375,6 +423,7 @@ async function handleApi(req, res, url) {
           paperSize, copies, duplex, pricingCalc.rate, pricingCalc.printedSides,
           pricingCalc.discount, pricingCalc.total, paymentMethod, paymentStatus, status, released,
           String(b.tranxId || ''), String(b.senderNumber || ''),
+          preferredPrinter?.id || null, preferredPrinter?.name || null,
         ],
       );
       order = orderFromRow(row);
@@ -579,8 +628,19 @@ async function handleApi(req, res, url) {
       );
       for (const row of candidates) {
         const order = orderFromRow(row);
-        const printer = await suitablePrinter(tq, device.id, order);
-        if (!printer || (await printerBusy(tq, device.id, printer.name))) continue;
+        let printer = null;
+        if (order.preferredPrinterId) {
+          // Customer picked a specific printer: only the device that printer is
+          // attached to may claim this order, and only on that printer.
+          const prefRows = await tq(`SELECT * FROM printers WHERE id = $1`, [order.preferredPrinterId]);
+          const pref = prefRows[0] ? printerFromRow(prefRows[0]) : null;
+          if (!pref || pref.deviceId !== device.id || !pref.enabled) continue;
+          printer = pref;
+        } else {
+          printer = await suitablePrinter(tq, device.id, order);
+          if (!printer) continue;
+        }
+        if (await printerBusy(tq, device.id, printer.name)) continue;
         const upd = (await client.query(
           `UPDATE orders SET status = 'PRINTING', device_id = $1, printer_name = $2, updated_at = clock_timestamp()
            WHERE id = $3 RETURNING *`,

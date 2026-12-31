@@ -922,6 +922,149 @@ async function renderDocxBlocks(file) {
   }
 }
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File পড়া যায়নি।'));
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.readAsDataURL(file);
+  });
+}
+
+function base64ToPdfBlob(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+/**
+ * Exact server-side Word -> PDF (LibreOffice / MS Word on the backend, like
+ * iLovePDF): the PDF keeps the original layout. Returns a converted result,
+ * or null when the server converter is unavailable so callers can fall back
+ * to the in-browser conversion paths.
+ */
+async function tryServerWordConvert(file, displayName, ext) {
+  try {
+    const fileBase64 = await fileToBase64(file);
+    const res = await fetch('/api/convert/word-to-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileBase64, fileName: file.name }),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(180000) : undefined,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.pdfBase64) return null;
+    let html = '';
+    try {
+      html = ext === 'docx' ? await docxToHtml(file) : textToHtml(await legacyDocToText(file));
+    } catch {
+      html = '';
+    }
+    return convertedResult({
+      file,
+      displayName,
+      ext,
+      html,
+      orientation: 'portrait',
+      pdfResult: { blob: base64ToPdfBlob(json.pdfBase64), pages: json.pages || 1 },
+      convertedFrom: String(ext || '').toUpperCase(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Most faithful DOCX conversion: let docx-preview lay out the document's own
+ * pages (breakPages), then rasterise each rendered page section as-is into a
+ * PDF page of the same size. The renderer's styles stay attached to the
+ * elements (unlike the block-cloning path, which drops wrapper-scoped styles
+ * and breaks columns, headings and tables). Throws when unusable so callers
+ * fall back to the block/mammoth paths.
+ */
+async function convertDocxFaithful(file, displayName) {
+  const mod = await import('docx-preview');
+  const renderAsync = mod.renderAsync || mod.default?.renderAsync;
+  if (!renderAsync) throw new Error('DOCX renderer unavailable');
+  const { toJpeg } = await import('html-to-image');
+  const { jsPDF } = await import('jspdf');
+  try {
+    await document.fonts?.ready;
+  } catch {
+    // Font loading is best effort.
+  }
+
+  const container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-20000px;top:0;width:2000px;';
+  document.body.appendChild(container);
+  try {
+    const buffer = await file.arrayBuffer();
+    await renderAsync(buffer, container, undefined, {
+      inWrapper: true,
+      ignoreWidth: false,
+      ignoreHeight: false,
+      breakPages: true,
+      useBase64URL: true,
+      renderHeaders: true,
+      renderFooters: true,
+    });
+    const sections = Array.from(container.querySelectorAll('section.docx'));
+    if (!sections.length) throw new Error('DOCX renderer produced no pages.');
+    const textLen = sections.reduce((n, s) => n + (s.textContent || '').length, 0);
+    if (textLen < 1) throw new Error('DOCX renderer produced no text.');
+
+    await waitForImages(container);
+    const pages = [];
+    await withAnimationFrameFallback(async () => {
+      for (const section of sections) {
+        const wMm = (section.offsetWidth * 25.4) / 96;
+        const hMm = (section.offsetHeight * 25.4) / 96;
+        if (!wMm || !hMm) continue;
+        const jpeg = await withTimeout(
+          toJpeg(section, { quality: 0.92, pixelRatio: 2, backgroundColor: '#ffffff', cacheBust: false }),
+          30000,
+          'Preparing the PDF page took too long. Please try again.',
+        );
+        pages.push({ jpeg, wMm, hMm });
+      }
+    });
+    if (!pages.length) throw new Error('DOCX pages could not be rendered.');
+
+    const first = pages[0];
+    const firstLandscape = first.wMm > first.hMm;
+    const pdf = new jsPDF({
+      orientation: firstLandscape ? 'l' : 'p',
+      unit: 'mm',
+      format: [first.wMm, first.hMm],
+      compress: true,
+    });
+    pdf.setProperties({ title: stripExtension(displayName) });
+    pages.forEach((page, index) => {
+      if (index > 0) pdf.addPage([page.wMm, page.hMm], page.wMm > page.hMm ? 'l' : 'p');
+      pdf.addImage(page.jpeg, 'JPEG', 0, 0, page.wMm, page.hMm, undefined, 'FAST');
+    });
+
+    let editableHtml = '';
+    try {
+      editableHtml = await docxToHtml(file);
+    } catch {
+      editableHtml = '';
+    }
+    return convertedResult({
+      file,
+      displayName,
+      ext: 'docx',
+      html: editableHtml,
+      orientation: firstLandscape ? 'landscape' : 'portrait',
+      pdfResult: { blob: pdf.output('blob'), pages: pages.length },
+      convertedFrom: 'DOCX',
+    });
+  } finally {
+    container.remove();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // PowerPoint PPTX / OpenDocument (JSZip + XML)
 // ---------------------------------------------------------------------------
@@ -1859,12 +2002,19 @@ export async function prepareDocumentFile(file) {
     }
   }
 
-  // 4. Word: DOCX via the faithful renderer (falls back to mammoth),
-  // legacy DOC via best-effort CFB text extraction.
+  // 4. Word: DOCX via the faithful direct-page renderer (falls back to
+  // block-cloning, then mammoth), legacy DOC via best-effort CFB extraction.
   if (
     ext === 'docx' ||
     mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   ) {
+    const serverConverted = await tryServerWordConvert(file, displayName, 'docx');
+    if (serverConverted) return serverConverted;
+    try {
+      return await convertDocxFaithful(file, displayName);
+    } catch {
+      // Fall through to the block/mammoth paths below.
+    }
     let rendered = null;
     try {
       rendered = await renderDocxBlocks(file);
@@ -1893,6 +2043,8 @@ export async function prepareDocumentFile(file) {
   }
 
   if (ext === 'doc' || mime === 'application/msword') {
+    const serverConverted = await tryServerWordConvert(file, displayName, 'doc');
+    if (serverConverted) return serverConverted;
     const text = await legacyDocToText(file);
     const html = textToHtml(text);
     return await convertHtmlSource(file, displayName, 'doc', html, {
