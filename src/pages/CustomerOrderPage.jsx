@@ -257,6 +257,42 @@ export default function CustomerOrderPage() {
     });
   }
 
+  // Exact Word -> PDF on the server (LibreOffice / Microsoft Word engine),
+  // iLovePDF-style: the original formatting is preserved instead of being
+  // re-flowed in the browser. Falls back to client-side conversion in the
+  // caller when the server converter is unavailable.
+  async function convertWordExactOnServer(file) {
+    const fileBase64 = await fileToBase64(file);
+    const res = await fetch('/api/convert/word-to-pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileBase64 }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok || !json.pdfBase64) {
+      throw new Error(json.error || `Server conversion failed (${res.status})`);
+    }
+    const binary = atob(json.pdfBase64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    const ext = (String(file.name || '').match(/\.([^.]+)$/)?.[1] || 'docx').toLowerCase();
+    return {
+      blob: new Blob([bytes], { type: 'application/pdf' }),
+      kind: 'pdf',
+      mime: 'application/pdf',
+      extension: 'pdf',
+      pages: json.pages || 1,
+      editableHtml: '',
+      editableOrientation: 'portrait',
+      convertedFrom: ext.toUpperCase(),
+      converter: json.converter || '',
+      originalMime: file.type || '',
+      originalExtension: ext,
+      originalName: file.name,
+      originalSize: file.size,
+    };
+  }
+
   async function onDocFileChange(file) {
     setPdfFile(file || null);
     setDocPrepared(null);
@@ -265,8 +301,19 @@ export default function CustomerOrderPage() {
     if (file.size > 30 * 1024 * 1024) { setDocError('File 30 MB এর বড়।'); return; }
     setDocBusy(true);
     try {
-      const { prepareDocumentFile } = await import('../lib/documentConverter');
-      const prepared = await prepareDocumentFile(file);
+      const ext = (String(file.name || '').match(/\.([^.]+)$/)?.[1] || '').toLowerCase();
+      let prepared = null;
+      if (ext === 'doc' || ext === 'docx') {
+        try {
+          prepared = await convertWordExactOnServer(file);
+        } catch {
+          prepared = null; // server converter unavailable -> browser fallback below
+        }
+      }
+      if (!prepared) {
+        const { prepareDocumentFile } = await import('../lib/documentConverter');
+        prepared = await prepareDocumentFile(file);
+      }
       if (!prepared?.blob || prepared.blob.type !== 'application/pdf') {
         throw new Error('এই file থেকে প্রিন্টের PDF তৈরি করা যায়নি।');
       }
@@ -571,7 +618,9 @@ export default function CustomerOrderPage() {
                       </div>
                       {docPrepared.convertedFrom && (
                         <p className="mt-3 text-center text-[11px] font-bold text-slate-400">
-                          Word file টি প্রিন্টের PDF তে রূপান্তর করা হয়েছে — preview তে যা দেখছেন সেটাই ছাপা হবে।
+                          {docPrepared.converter
+                            ? 'Word file টি server-এ exact PDF তে রূপান্তর করা হয়েছে (formatting হুবহু থাকবে) — preview তে যা দেখছেন সেটাই ছাপা হবে।'
+                            : 'Word file টি প্রিন্টের PDF তে রূপান্তর করা হয়েছে — preview তে যা দেখছেন সেটাই ছাপা হবে।'}
                         </p>
                       )}
                     </>

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { getDocument } from 'pdfjs-dist';
+import { GlobalWorkerOptions, getDocument } from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AlertCircle, Loader2 } from 'lucide-react';
+
+// Self-contained worker setup (do not rely on lib/pdf.js being imported first —
+// the server-exact Word conversion path skips documentConverter entirely).
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /**
  * Vertically scrollable multi-page PDF preview for mobile.
