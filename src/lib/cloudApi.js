@@ -22,13 +22,19 @@ async function request(path, { method = 'GET', body, auth = false } = {}) {
   const text = await res.text();
   let json = {};
   try { json = text ? JSON.parse(text) : {}; } catch { /* ignore */ }
-  if (!res.ok) throw new Error(json.error || `Server error (${res.status})`);
+  if (!res.ok) {
+    const e = new Error(json.error || `Server error (${res.status})`);
+    e.status = res.status; e.code = json.code || '';
+    e.pendingCredential = json.pendingCredential || ''; e.email = json.email || '';
+    throw e;
+  }
   return json;
 }
 
 export const cloudApi = {
   register: (payload) => request('/api/auth/register', { method: 'POST', body: payload }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),
+  googleLogin: (payload) => request('/api/auth/google', { method: 'POST', body: payload }),
   me: () => request('/api/auth/me', { auth: true }),
   getPublicShop: (slug) => request(`/api/public/shops/${encodeURIComponent(slug)}`),
   getPublicPrinters: (slug) => request(`/api/public/shops/${encodeURIComponent(slug)}/printers`),

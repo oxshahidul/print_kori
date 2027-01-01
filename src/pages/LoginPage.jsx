@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, Printer } from 'lucide-react';
 import { cloudApi, setOwnerToken } from '../lib/cloudApi';
@@ -13,18 +13,38 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [googleNote, setGoogleNote] = useState('');
+  const [googleClientId, setGoogleClientId] = useState('');
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   async function onGoogle() {
     setError(''); setGoogleNote('');
-    try {
-      const r = await cloudApi.me().catch(() => null);
-      void r;
-      const res = await fetch('/api/auth/google').then((x) => x.json()).catch(() => null);
-      setGoogleNote(res?.message || 'Google login production এ GOOGLE_CLIENT_ID boslei cholbe. Ekhon email/password diye dashboard khulun.');
-    } catch { setGoogleNote('Google login ekhono configure hoy nai — email/password diye login korun.'); }
+    if (!googleClientId) {
+      setGoogleNote('Google login ekhono configure hoy nai — email/password diye login korun.');
+      return;
+    }
+    // Redirect OAuth flow (no popup): Google returns to /auth/google/callback?code=...
+    const state = window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+    try { sessionStorage.setItem('google_oauth_state', state); } catch { /* ignore */ }
+    const params = new URLSearchParams({
+      client_id: googleClientId,
+      redirect_uri: `${window.location.origin}/auth/google/callback`,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      prompt: 'select_account',
+    });
+    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
   }
+
+  // Load Google Client ID (if configured on the server).
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/auth/google').then((x) => x.json())
+      .then((res) => { if (alive && res?.clientId) setGoogleClientId(res.clientId); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   async function onSubmit(e) {
     e.preventDefault();

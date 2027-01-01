@@ -313,8 +313,108 @@ async function handleApi(req, res, url) {
   if (p === '/api/auth/google' && method === 'GET') {
     return sendJson(res, 200, {
       ok: true, configured: Boolean(process.env.GOOGLE_CLIENT_ID),
+      clientId: process.env.GOOGLE_CLIENT_ID || '',
       message: process.env.GOOGLE_CLIENT_ID ? 'Google OAuth configured.' : 'Google login ekhono configure hoy nai — local e email/password diye account khulun, production e Google client id boslei cholbe.',
     });
+  }
+  if (method === 'POST' && p === '/api/auth/google') {
+    if (!process.env.GOOGLE_CLIENT_ID) throw err('Google login ekhono configure hoy nai।', 503);
+    const b = await readBody(req);
+    let credential = String(b.credential || '').trim();
+    if (b.code) {
+      // Redirect OAuth flow: exchange the authorization code for an id_token server-side.
+      if (!process.env.GOOGLE_CLIENT_SECRET) throw err('Google login ekhono configure hoy nai (secret missing)।', 503);
+      let redirectUri;
+      try { redirectUri = new URL(String(b.redirectUri || '')); } catch { throw err('Redirect URI ভুল।', 400); }
+      const allowedOrigins = ['https://printkori.online', 'http://localhost:5173', 'http://127.0.0.1:5173'];
+      if (!allowedOrigins.includes(redirectUri.origin) || redirectUri.pathname !== '/auth/google/callback') {
+        throw err('Redirect URI allowed নয়।', 400);
+      }
+      let tokenResp;
+      try {
+        const r = await fetch('https://oauth2.googleapis.com/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            code: String(b.code),
+            client_id: process.env.GOOGLE_CLIENT_ID,
+            client_secret: process.env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: redirectUri.toString(),
+            grant_type: 'authorization_code',
+          }),
+        });
+        tokenResp = await r.json();
+        if (!r.ok || !tokenResp.id_token) throw new Error('exchange failed');
+      } catch {
+        throw err('Google code exchange ব্যর্থ হয়েছে — আবার চেষ্টা করুন।', 401);
+      }
+      credential = tokenResp.id_token;
+    }
+    if (!credential) throw err('Google credential পাওয়া যায়নি।');
+    let info;
+    try {
+      const r = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+      info = await r.json();
+      if (!r.ok) throw new Error('invalid token');
+    } catch {
+      throw err('Google token verify করা যায়নি — আবার চেষ্টা করুন।', 401);
+    }
+    if (info.aud !== process.env.GOOGLE_CLIENT_ID) throw err('Google token এই অ্যাপের জন্য নয়।', 401);
+    const email = String(info.email || '').trim().toLowerCase();
+    if (!email || !(info.email_verified === true || info.email_verified === 'true')) {
+      throw err('Google email verify হয়নি।', 401);
+    }
+    const loginExistingGoogleUser = async () => {
+      const uRow = await queryOne(`SELECT * FROM users WHERE email = $1`, [email]);
+      const u = uRow ? userFromRow(uRow) : null;
+      const sRow = u ? await queryOne(`SELECT * FROM shops WHERE owner_id = $1`, [u.id]) : null;
+      if (!u || !sRow) throw err('এই email দিয়ে অ্যাকাউন্ট পাওয়া যায়নি।', 401);
+      const s = shopFromRow(sRow);
+      const t = await makeToken(u.id, s.id);
+      return sendJson(res, 200, { ok: true, token: t, user: { email }, shop: s });
+    };
+    if (await queryOne(`SELECT 1 AS x FROM users WHERE email = $1`, [email])) return loginExistingGoogleUser();
+    const shopName = String(b.shopName || '').trim();
+    if (!shopName) {
+      return sendJson(res, 409, { ok: false, code: 'needs_shop', email, name: info.name || '', pendingCredential: credential, message: 'নতুন অ্যাকাউন্টের জন্য দোকানের নাম দিন।' });
+    }
+    const referredRow = b.referralCode
+      ? await queryOne(`SELECT id FROM shops WHERE referral_code = $1`, [String(b.referralCode).toUpperCase()])
+      : null;
+    const userId = id('u_');
+    const shopId = id('s_');
+    const slug = await uniqueSlug(slugify(b.slug || shopName));
+    const referralCode = await genRefCode();
+    let created;
+    try {
+      created = await withTransaction(async (client) => {
+        // Google-only account: store a random, unknown password hash (cannot password-login).
+        const u = (await client.query(
+          `INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3) RETURNING *`,
+          [userId, email, hashPassword(crypto.randomBytes(32).toString('hex'))],
+        )).rows[0];
+        const s = (await client.query(
+          `INSERT INTO shops (id, owner_id, name, slug, address, phone, bkash_number, payment_mode,
+             bkash_auto_print, auto_print, referral_code, referred_by, pricing, trial_ends_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14) RETURNING *`,
+          [
+            shopId, userId, shopName, slug,
+            String(b.address || ''), String(b.phone || ''),
+            String(b.bkashNumber || ''), ['bkash_number', 'bkash_pg'].includes(b.paymentMode) ? b.paymentMode : 'cash_only',
+            b.bkashAutoPrint !== false, b.autoPrint !== false,
+            referralCode, referredRow?.id || null,
+            JSON.stringify({ ...DEFAULT_PRICING }),
+            new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString(),
+          ],
+        )).rows[0];
+        return { u, s };
+      });
+    } catch (e) {
+      if (e.code === '23505') return loginExistingGoogleUser();
+      throw e;
+    }
+    const token = await makeToken(userId, shopId);
+    return sendJson(res, 201, { ok: true, token, user: { email }, shop: shopFromRow(created.s) });
   }
 
   // ----- Public shop / customer -----
@@ -898,6 +998,12 @@ setInterval(() => { cleanupOldFiles().catch(() => {}); }, 3600 * 1000);
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
+    // Canonical host: www -> apex (printkori.online), keeping path + query.
+    const host = String(req.headers.host || '').toLowerCase();
+    if ((req.method === 'GET' || req.method === 'HEAD') && host === 'www.printkori.online') {
+      res.writeHead(301, { Location: `https://printkori.online${url.pathname}${url.search}` });
+      return res.end();
+    }
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/download/')) await handleApi(req, res, url);
     else if (req.method === 'GET') await serveStatic(req, res, url);
     else sendJson(res, 404, { ok: false, error: 'Not found' });

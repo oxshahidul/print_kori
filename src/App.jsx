@@ -13,6 +13,7 @@ import PrintSheetPage from './pages/PrintSheetPage';
 import NotFoundPage from './pages/NotFoundPage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
+import GoogleCallbackPage from './pages/GoogleCallbackPage';
 import GuidePage from './pages/GuidePage';
 import CustomerOrderPage from './pages/CustomerOrderPage';
 import TrackPage from './pages/TrackPage';
@@ -84,6 +85,7 @@ export default function App() {
         <Route element={<Layout />}>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/s/:slug" element={<CustomerOrderPage />} />
           <Route path="/track/:token" element={<TrackPage />} />
