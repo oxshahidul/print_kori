@@ -9,6 +9,7 @@ import {
 import Logo from '../components/Logo';
 import QrCodeImage from '../components/QrCodeImage';
 import { cloudApi, formatTaka, getOwnerToken, ORDER_STATUS_BN, ORDER_TYPE_BN, setOwnerToken } from '../lib/cloudApi';
+import { parsePaymentModes, togglePaymentMode } from '../lib/paymentModes';
 
 let audioCtx = null;
 function beep() {
@@ -118,7 +119,7 @@ export default function DashboardPage() {
         setShop(r.shop); setEmail(r.user.email);
         setForm({
           name: r.shop.name, address: r.shop.address || '', phone: r.shop.phone || '',
-          bkashNumber: r.shop.bkashNumber || '', paymentMode: r.shop.paymentMode,
+          bkashNumber: r.shop.bkashNumber || '', paymentModes: parsePaymentModes(r.shop.paymentModes ?? r.shop.paymentMode),
           bkashAutoPrint: r.shop.bkashAutoPrint !== false, autoPrint: r.shop.autoPrint !== false,
           pricing: { ...(r.shop.pricing || {}) },
         });
@@ -1052,23 +1053,23 @@ export default function DashboardPage() {
             )}
 
             {settingsTab === 'payment' && (
-              <form onSubmit={(e) => saveSettings(e, { paymentMode: form.paymentMode, bkashNumber: form.bkashNumber, bkashAutoPrint: form.bkashAutoPrint, autoPrint: form.autoPrint })} className={`${cardCls} p-5 sm:p-6`}>
+              <form onSubmit={(e) => saveSettings(e, { paymentModes: form.paymentModes, bkashNumber: form.bkashNumber, bkashAutoPrint: form.bkashAutoPrint, autoPrint: form.autoPrint })} className={`${cardCls} p-5 sm:p-6`}>
                 <h2 className="text-[15px] font-semibold text-zinc-900">পেমেন্ট পদ্ধতি</h2>
-                <p className="mt-1 text-xs text-zinc-500">মার্চেন্ট থাকুক বা না থাকুক, দুইভাবেই চলবে — নিচে থেকে বেছে নিন।</p>
+                <p className="mt-1 text-xs text-zinc-500">একাধিক পদ্ধতি একসাথে চালু রাখতে পারেন — গ্রাহক order করার সময় যেকোনো একটা বেছে নেবে। কমপক্ষে একটা চালু থাকতে হবে।</p>
                 <div className="mt-5 grid gap-3 sm:grid-cols-3">
                   {[
-                    ['cash_only', 'শুধু ক্যাশ', 'সব order admin approve লাগবে'],
+                    ['cash', 'ক্যাশ', 'কাউন্টারে cash — admin approve লাগবে'],
                     ['bkash_number', 'বিকাশ নম্বর', 'মার্চেন্ট ছাড়া — TranxID flow'],
                     ['bkash_pg', 'বিকাশ মার্চেন্ট PG', 'Checkout callback এ auto-print'],
                   ].map(([v, l, d]) => (
-                    <button key={v} type="button" onClick={() => setForm({ ...form, paymentMode: v })}
-                      className={`cursor-pointer rounded-xl border px-3.5 py-3 text-left transition-all duration-200 ${form.paymentMode === v ? 'border-[#0284C7] bg-sky-50/60 shadow-xs' : 'border-slate-200 hover:border-sky-300'}`}>
+                    <button key={v} type="button" onClick={() => setForm({ ...form, paymentModes: togglePaymentMode(form.paymentModes, v) })}
+                      className={`cursor-pointer rounded-xl border px-3.5 py-3 text-left transition-all duration-200 ${form.paymentModes.includes(v) ? 'border-[#0284C7] bg-sky-50/60 shadow-xs' : 'border-slate-200 hover:border-sky-300'}`}>
                       <span className="block text-sm font-semibold text-zinc-900">{l}</span>
                       <span className="mt-0.5 block text-xs text-zinc-500">{d}</span>
                     </button>
                   ))}
                 </div>
-                {form.paymentMode === 'bkash_number' && (
+                {form.paymentModes.includes('bkash_number') && (
                   <div className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div><label className="mb-1.5 block text-xs font-medium text-zinc-600" htmlFor="setBkash">দোকানের বিকাশ নম্বর</label><input id="setBkash" className={inputCls} value={form.bkashNumber} onChange={(e) => setForm({ ...form, bkashNumber: e.target.value })} placeholder="01XXXXXXXXX" /></div>
                     <label className="mt-6 flex cursor-pointer items-center gap-2.5 text-sm font-medium text-zinc-700">

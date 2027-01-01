@@ -44,6 +44,25 @@ function verifyPassword(pw, stored) {
     return false;
   }
 }
+// A shop may enable several payment modes at once (cash + bKash number +
+// bKash merchant PG); stored comma-joined in the legacy payment_mode column.
+// Legacy single values ('cash_only' | 'bkash_number' | 'bkash_pg') still parse.
+const PAYMENT_MODES = ['cash', 'bkash_number', 'bkash_pg'];
+function sanitizePaymentModes(input, fallbackRaw) {
+  let arr = [];
+  if (Array.isArray(input)) arr = input;
+  else if (typeof input === 'string') arr = input === 'cash_only' ? ['cash'] : input.split(',');
+  else if (fallbackRaw != null) arr = [fallbackRaw];
+  const clean = PAYMENT_MODES.filter((m) => arr.map((x) => (String(x).trim() === 'cash_only' ? 'cash' : String(x).trim())).includes(m));
+  return clean.length ? clean : ['cash'];
+}
+function paymentModesOf(shopOrRaw) {
+  const raw = typeof shopOrRaw === 'string' ? shopOrRaw : shopOrRaw?.paymentMode;
+  return sanitizePaymentModes(raw, 'cash_only');
+}
+function paymentModeStorage(modes) {
+  return modes.join(',');
+}
 function slugify(text) {
   return String(text || 'shop').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop';
 }
@@ -277,7 +296,7 @@ async function handleApi(req, res, url) {
           [
             shopId, userId, shopName, slug,
             String(b.address || ''), String(b.phone || ''),
-            String(b.bkashNumber || ''), ['bkash_number', 'bkash_pg'].includes(b.paymentMode) ? b.paymentMode : 'cash_only',
+            String(b.bkashNumber || ''), paymentModeStorage(sanitizePaymentModes(b.paymentModes ?? b.paymentMode)),
             b.bkashAutoPrint !== false, b.autoPrint !== false,
             referralCode, referredRow?.id || null,
             JSON.stringify({ ...DEFAULT_PRICING }),
@@ -400,7 +419,7 @@ async function handleApi(req, res, url) {
           [
             shopId, userId, shopName, slug,
             String(b.address || ''), String(b.phone || ''),
-            String(b.bkashNumber || ''), ['bkash_number', 'bkash_pg'].includes(b.paymentMode) ? b.paymentMode : 'cash_only',
+            String(b.bkashNumber || ''), paymentModeStorage(sanitizePaymentModes(b.paymentModes ?? b.paymentMode)),
             b.bkashAutoPrint !== false, b.autoPrint !== false,
             referralCode, referredRow?.id || null,
             JSON.stringify({ ...DEFAULT_PRICING }),
@@ -427,8 +446,8 @@ async function handleApi(req, res, url) {
       ok: true,
       shop: {
         slug: shop.slug, name: shop.name, address: shop.address, phone: shop.phone,
-        pricing: shop.pricing, paymentMode: shop.paymentMode,
-        bkashNumber: shop.paymentMode === 'bkash_number' ? shop.bkashNumber : '',
+        pricing: shop.pricing, paymentMode: shop.paymentMode, paymentModes: paymentModesOf(shop),
+        bkashNumber: paymentModesOf(shop).includes('bkash_number') ? shop.bkashNumber : '',
         bkashAutoPrint: shop.bkashAutoPrint,
       },
     });
@@ -496,10 +515,27 @@ async function handleApi(req, res, url) {
     }
 
     let status = 'CASH_PENDING'; let paymentStatus = 'pending'; let released = false;
+    const shopModes = paymentModesOf(shop);
+    const bkashMode = b.bkashMode === 'bkash_pg' || b.bkashMode === 'bkash_number' ? b.bkashMode : '';
+    let isBkashPg = false;
     if (paymentMethod === 'bkash') {
-      if (shop.paymentMode === 'bkash_pg') { status = 'PAYMENT_PENDING'; }
-      else if (shop.bkashAutoPrint) { status = 'QUEUED'; paymentStatus = 'paid_number_unverified'; released = shop.autoPrint !== false; }
-      else { status = 'PAYMENT_CLAIMED'; paymentStatus = 'claimed'; }
+      // Customer-chosen bKash channel when the shop enables several modes;
+      // fall back to the shop's (legacy) single-mode behaviour when unspecified.
+      let effective = bkashMode;
+      if (!effective && shopModes.includes('bkash_number')) effective = 'bkash_number';
+      else if (!effective && shopModes.includes('bkash_pg')) effective = 'bkash_pg';
+      if (effective === 'bkash_pg') {
+        if (!shopModes.includes('bkash_pg')) throw err('এই দোকানে বিকাশ মার্চেন্ট payment চালু নেই।', 400);
+        status = 'PAYMENT_PENDING'; isBkashPg = true;
+      } else if (effective === 'bkash_number') {
+        if (!shopModes.includes('bkash_number')) throw err('এই দোকানে বিকাশ নম্বর payment চালু নেই।', 400);
+        if (shop.bkashAutoPrint) { status = 'QUEUED'; paymentStatus = 'paid_number_unverified'; released = shop.autoPrint !== false; }
+        else { status = 'PAYMENT_CLAIMED'; paymentStatus = 'claimed'; }
+      } else {
+        throw err('এই দোকানে বিকাশ payment চালু নেই।', 400);
+      }
+    } else if (!shopModes.includes('cash')) {
+      throw err('এই দোকানে cash payment চালু নেই।', 400);
     }
     const orderId = id('o_');
     await fs.mkdir(UPLOAD_DIR, { recursive: true });
@@ -533,7 +569,7 @@ async function handleApi(req, res, url) {
     }
     return sendJson(res, 201, {
       ok: true, order: await publicOrder(order),
-      payment: paymentMethod === 'bkash' && shop.paymentMode === 'bkash_pg'
+      payment: paymentMethod === 'bkash' && isBkashPg
         ? { mode: 'bkash_pg', demo: !process.env.BKASH_BASE_URL, message: 'বিকাশ পেমেন্ট সম্পন্ন করে callback পাঠান।' }
         : null,
     });
@@ -911,7 +947,8 @@ async function handleApi(req, res, url) {
       if (b.address !== undefined) fields.address = String(b.address);
       if (b.phone !== undefined) fields.phone = String(b.phone);
       if (b.bkashNumber !== undefined) fields.bkashNumber = String(b.bkashNumber);
-      if (['cash_only', 'bkash_number', 'bkash_pg'].includes(b.paymentMode)) fields.paymentMode = b.paymentMode;
+      if (b.paymentModes !== undefined) fields.paymentMode = paymentModeStorage(sanitizePaymentModes(b.paymentModes));
+      else if (b.paymentMode !== undefined) fields.paymentMode = paymentModeStorage(sanitizePaymentModes(b.paymentMode));
       if (b.bkashAutoPrint !== undefined) fields.bkashAutoPrint = Boolean(b.bkashAutoPrint);
       if (b.autoPrint !== undefined) fields.autoPrint = Boolean(b.autoPrint);
       if (b.pricing) fields.pricing = { ...shop.pricing, ...Object.fromEntries(Object.entries(b.pricing).map(([k, v]) => [k, Number(v) || 0])) };

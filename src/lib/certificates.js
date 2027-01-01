@@ -80,7 +80,7 @@ function todayLong() {
 export function createDefaultCertificate(overrides = {}) {
   return {
     theme: 'royal',
-    organization: 'My Smart Print Academy',
+    organization: 'PrintKori Academy',
     title: 'Certificate of Achievement',
     subtitle: 'This certificate is proudly presented to',
     recipient: 'Ayesha Rahman',
@@ -89,7 +89,7 @@ export function createDefaultCertificate(overrides = {}) {
     date: todayLong(),
     signatory: 'Md. Tanvir Ahmed',
     signatoryTitle: 'Course Instructor',
-    certificateNo: 'MSP-CERT-2026-0001',
+    certificateNo: 'PK-CERT-2026-0001',
     ...overrides,
   };
 }

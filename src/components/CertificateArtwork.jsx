@@ -372,7 +372,7 @@ export default function CertificateArtwork({
                     opacity: 0.9,
                   }}
                 >
-                  My Smart Print
+                  PrintKori
                 </span>
               </div>
             </div>

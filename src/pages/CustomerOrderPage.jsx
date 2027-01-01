@@ -7,6 +7,7 @@ import CertificateArtwork from '../components/CertificateArtwork';
 import ScrollablePdfPreview from '../components/ScrollablePdfPreview';
 import { CERTIFICATE_THEME_LIST, getCertificatePageSpec } from '../lib/certificates';
 import { cloudApi, fileToBase64, formatTaka } from '../lib/cloudApi';
+import { parsePaymentModes } from '../lib/paymentModes';
 import { openPicker, pickerKeyDown, PICKER_TYPES } from '../lib/filePicker';
 
 // Photo products: passport/stamp photos repeat on one sheet; the rest are
@@ -156,7 +157,10 @@ export default function CustomerOrderPage() {
     cloudApi.getPublicShop(slug)
       .then((r) => {
         setShop(r.shop);
-        if (r.shop.paymentMode !== 'cash_only') setPaymentMethod('bkash');
+        const modes = parsePaymentModes(r.shop.paymentModes ?? r.shop.paymentMode);
+        if (modes.includes('bkash_number')) setPaymentMethod('bkash_number');
+        else if (modes.includes('bkash_pg')) setPaymentMethod('bkash_pg');
+        else setPaymentMethod('cash');
       })
       .catch((e) => setLoadError(e.message));
   }, [slug]);
@@ -443,7 +447,9 @@ export default function CustomerOrderPage() {
         };
       }
       const res = await cloudApi.createPublicOrder(slug, {
-        paymentMethod, tranxId: tranxId.trim(), senderNumber: senderNumber.trim(),
+        paymentMethod: paymentMethod === 'cash' ? 'cash' : 'bkash',
+        bkashMode: paymentMethod === 'cash' ? undefined : paymentMethod,
+        tranxId: tranxId.trim(), senderNumber: senderNumber.trim(),
         printerId: selectedPrinterId || undefined,
         ...payload,
       });
@@ -469,7 +475,10 @@ export default function CustomerOrderPage() {
   }
 
   const inputCls = 'input !border-teal-900/15 focus:!border-teal-600 focus:!ring-teal-600/15 rounded-xl';
-  const bkashOptions = shop.paymentMode !== 'cash_only';
+  const paymentModes = parsePaymentModes(shop.paymentModes ?? shop.paymentMode);
+  const hasCash = paymentModes.includes('cash');
+  const hasBkashNumber = paymentModes.includes('bkash_number');
+  const hasBkashPg = paymentModes.includes('bkash_pg');
   const TYPES = [
     ['pdf', FileText, 'ডকুমেন্ট', 'PDF / Word ছাপুন'],
     ['image', ImageIcon, 'ছবি প্রিন্ট', 'JPG/PNG থেকে প্রিন্ট'],
@@ -856,27 +865,36 @@ export default function CustomerOrderPage() {
 
           <div>
             <span className="label">পেমেন্ট *</span>
-            <div className={`grid gap-2 ${bkashOptions ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
-              {bkashOptions && (
-                <button type="button" onClick={() => setPaymentMethod('bkash')}
-                  className={`rounded-3xl border px-4 py-3.5 text-left transition ${paymentMethod === 'bkash' ? 'border-pink-500 bg-pink-50 shadow-md shadow-pink-500/15' : 'border-teal-900/10 bg-white hover:border-pink-400'}`}>
-                  <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950"><Coins className="h-4 w-4 text-pink-600" /> বিকাশে পেমেন্ট</span>
+            <div className={`grid gap-2 ${paymentModes.length === 3 ? 'sm:grid-cols-3' : paymentModes.length === 2 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
+              {hasBkashNumber && (
+                <button type="button" onClick={() => setPaymentMethod('bkash_number')}
+                  className={`rounded-3xl border px-4 py-3.5 text-left transition ${paymentMethod === 'bkash_number' ? 'border-pink-500 bg-pink-50 shadow-md shadow-pink-500/15' : 'border-teal-900/10 bg-white hover:border-pink-400'}`}>
+                  <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950"><Coins className="h-4 w-4 text-pink-600" /> বিকাশ নম্বর</span>
                   <span className="mt-1 block text-[11px] font-semibold leading-relaxed text-slate-500">
-                    {shop.paymentMode === 'bkash_pg'
-                      ? 'Checkout সম্পন্ন হলেই সরাসরি প্রিন্ট — অনুমোদন লাগবে না।'
-                      : `${shop.bkashNumber || 'দোকানের বিকাশ নম্বর'} এ পাঠিয়ে TranxID দিন${shop.bkashAutoPrint ? ' — সরাসরি প্রিন্ট কিউতে যাবে।' : ' — দোকান যাচাই করে প্রিন্ট করবে।'}`}
+                    {`${shop.bkashNumber || 'দোকানের বিকাশ নম্বর'} এ Send Money করে TranxID দিন${shop.bkashAutoPrint ? ' — সরাসরি প্রিন্ট কিউতে যাবে।' : ' — দোকান যাচাই করে প্রিন্ট করবে।'}`}
                   </span>
                 </button>
               )}
-              <button type="button" onClick={() => setPaymentMethod('cash')}
-                className={`rounded-3xl border px-4 py-3.5 text-left transition ${paymentMethod === 'cash' ? 'border-amber-500 bg-amber-50 shadow-md shadow-amber-500/15' : 'border-teal-900/10 bg-white hover:border-amber-400'}`}>
-                <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950"><Coins className="h-4 w-4 text-amber-600" /> ক্যাশ (কাউন্টারে)</span>
-                <span className="mt-1 block text-[11px] font-semibold leading-relaxed text-slate-500">কাউন্টারে টাকা দিয়ে যাবেন — দোকান approve করলেই প্রিন্ট শুরু হবে।</span>
-              </button>
+              {hasBkashPg && (
+                <button type="button" onClick={() => setPaymentMethod('bkash_pg')}
+                  className={`rounded-3xl border px-4 py-3.5 text-left transition ${paymentMethod === 'bkash_pg' ? 'border-pink-500 bg-pink-50 shadow-md shadow-pink-500/15' : 'border-teal-900/10 bg-white hover:border-pink-400'}`}>
+                  <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950"><Coins className="h-4 w-4 text-pink-600" /> বিকাশ মার্চেন্ট</span>
+                  <span className="mt-1 block text-[11px] font-semibold leading-relaxed text-slate-500">
+                    Checkout সম্পন্ন হলেই সরাসরি প্রিন্ট — অনুমোদন লাগবে না।
+                  </span>
+                </button>
+              )}
+              {hasCash && (
+                <button type="button" onClick={() => setPaymentMethod('cash')}
+                  className={`rounded-3xl border px-4 py-3.5 text-left transition ${paymentMethod === 'cash' ? 'border-amber-500 bg-amber-50 shadow-md shadow-amber-500/15' : 'border-teal-900/10 bg-white hover:border-amber-400'}`}>
+                  <span className="flex items-center gap-2 text-sm font-extrabold text-teal-950"><Coins className="h-4 w-4 text-amber-600" /> ক্যাশ (কাউন্টারে)</span>
+                  <span className="mt-1 block text-[11px] font-semibold leading-relaxed text-slate-500">কাউন্টারে টাকা দিয়ে যাবেন — দোকান approve করলেই প্রিন্ট শুরু হবে।</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {paymentMethod === 'bkash' && shop.paymentMode === 'bkash_number' && (
+          {paymentMethod === 'bkash_number' && (
             <div className="rounded-3xl border border-pink-200 bg-pink-50/60 p-4">
               <p className="text-sm font-extrabold text-teal-950">বিকাশ নম্বর: <span className="rounded-lg bg-white px-2 py-0.5 font-mono text-pink-700 shadow-sm">{shop.bkashNumber || 'কাউন্টারে জিজ্ঞেস করুন'}</span></p>
               <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-500">আগে {shop.bkashNumber} নম্বরে Send Money করুন, তারপর নিচে TranxID ও আপনার বিকাশ নম্বর দিন।</p>
@@ -897,7 +915,7 @@ export default function CustomerOrderPage() {
           {error && <p className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-sm font-bold text-rose-700">{error}</p>}
           <button type="submit" disabled={busy} className="btn-hard w-full !py-4 text-base">
             {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Printer className="h-5 w-5" />}
-            Order দিন {paymentMethod === 'bkash' ? '— বিকাশে অটো প্রিন্ট' : '— ক্যাশে approve এর জন্য'}
+            Order দিন {paymentMethod === 'cash' ? '— ক্যাশে approve এর জন্য' : '— বিকাশে অটো প্রিন্ট'}
           </button>
           <p className="text-center text-[11px] font-semibold text-slate-400">প্রিন্ট শেষ হলেই আপনার file server থেকে মুছে যাবে।</p>
         </form>

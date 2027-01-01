@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, Printer } from 'lucide-react';
 import { cloudApi, setOwnerToken } from '../lib/cloudApi';
+import { togglePaymentMode } from '../lib/paymentModes';
 
 export default function LoginPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState('login'); // login | register
   const [form, setForm] = useState({
     email: '', password: '', shopName: '', phone: '', address: '',
-    bkashNumber: '', paymentMode: 'cash_only',
+    bkashNumber: '', paymentModes: ['cash'],
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,7 +57,7 @@ export default function LoginPage() {
         ? {
             email: form.email, password: form.password, shopName: form.shopName,
             phone: form.phone, address: form.address, bkashNumber: form.bkashNumber,
-            paymentMode: form.paymentMode, bkashAutoPrint: form.paymentMode !== 'cash_only',
+            paymentModes: form.paymentModes, bkashAutoPrint: form.paymentModes.includes('bkash_number'),
             referralCode: referralCode || undefined,
           }
         : { email: form.email, password: form.password };
@@ -110,22 +111,22 @@ export default function LoginPage() {
                   <div><label className="label" htmlFor="address">ঠিকানা</label><input id="address" className={inputCls} value={form.address} onChange={(e) => set('address', e.target.value)} placeholder="বাজার, জেলা" /></div>
                 </div>
                 <div>
-                  <span className="label">পেমেন্ট মোড</span>
+                  <span className="label">পেমেন্ট মোড (একাধিক বাছতে পারেন)</span>
                   <div className="grid grid-cols-3 gap-2">
-                    {[['cash_only', 'শুধু ক্যাশ'], ['bkash_number', 'বিকাশ নম্বর'], ['bkash_pg', 'বিকাশ মার্চেন্ট']].map(([v, label]) => (
-                      <button key={v} type="button" onClick={() => set('paymentMode', v)}
-                        className={`rounded-lg border-2 border-ink px-2 py-2 text-[12px] font-extrabold ${form.paymentMode === v ? 'bg-cmyk-y shadow-hard-sm' : 'bg-white'}`}>
+                    {[['cash', 'ক্যাশ'], ['bkash_number', 'বিকাশ নম্বর'], ['bkash_pg', 'বিকাশ মার্চেন্ট']].map(([v, label]) => (
+                      <button key={v} type="button" onClick={() => set('paymentModes', togglePaymentMode(form.paymentModes, v))}
+                        className={`rounded-lg border-2 border-ink px-2 py-2 text-[12px] font-extrabold ${form.paymentModes.includes(v) ? 'bg-cmyk-y shadow-hard-sm' : 'bg-white'}`}>
                         {label}
                       </button>
                     ))}
                   </div>
                   <p className="mt-1.5 text-[11px] font-semibold leading-relaxed text-slate-500">
-                    {form.paymentMode === 'cash_only' && 'গ্রাহক ক্যাশ দেবে, আপনি approve করলেই প্রিন্ট।'}
-                    {form.paymentMode === 'bkash_number' && 'মার্চেন্ট লাগবে না — দোকানের বিকাশ নম্বর দিন। TranxID দেওয়া বিকাশ অর্ডার dashboard থেকে auto-print চালু থাকলে সরাসরি কিউতে যাবে।'}
-                    {form.paymentMode === 'bkash_pg' && 'বিকাশ মার্চেন্ট PG checkout — callback success হলেই auto print (production এ merchant credential লাগবে, local এ demo mode)।'}
+                    {form.paymentModes.includes('cash') && 'ক্যাশে গ্রাহক কাউন্টারে টাকা দেবে, আপনি approve করলেই প্রিন্ট। '}
+                    {form.paymentModes.includes('bkash_number') && 'বিকাশ নম্বরে Send Money + TranxID — auto-print চালু থাকলে সরাসরি কিউতে যাবে। '}
+                    {form.paymentModes.includes('bkash_pg') && 'বিকাশ মার্চেন্ট PG checkout — callback success হলেই auto print (production এ merchant credential লাগবে, local এ demo mode)।'}
                   </p>
                 </div>
-                {form.paymentMode === 'bkash_number' && (
+                {form.paymentModes.includes('bkash_number') && (
                   <div><label className="label" htmlFor="bkashNumber">দোকানের বিকাশ নম্বর</label><input id="bkashNumber" className={inputCls} value={form.bkashNumber} onChange={(e) => set('bkashNumber', e.target.value)} placeholder="01XXX-XXXXXX" /></div>
                 )}
               </>
@@ -142,9 +143,6 @@ export default function LoginPage() {
             Login করার মাধ্যমে আপনি সেবার শর্তাবলীতে সম্মত হচ্ছেন। নতুন হলে ১৪ দিন ফ্রি ট্রায়াল।
           </p>
         </div>
-        <p className="mt-4 text-center text-xs font-bold text-slate-500">
-          Owner tools (photo/certificate/editor) আগের মতোই — <Link to="/photos" className="text-brand underline underline-offset-2">Photo Studio</Link> বা <Link to="/documents" className="text-brand underline underline-offset-2">Documents</Link> থেকে খুলতে পারবেন।
-        </p>
       </div>
     </div>
   );

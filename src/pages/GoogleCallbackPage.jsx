@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, Printer } from 'lucide-react';
 import { cloudApi, setOwnerToken } from '../lib/cloudApi';
+import { togglePaymentMode } from '../lib/paymentModes';
 
 // Google OAuth redirect callback: exchanges the ?code=... authorization code
 // via the backend. Module-level cache guards against React StrictMode
@@ -14,7 +15,7 @@ export default function GoogleCallbackPage() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState('');
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ shopName: '', phone: '', address: '', paymentMode: 'cash_only', bkashNumber: '' });
+  const [form, setForm] = useState({ shopName: '', phone: '', address: '', paymentModes: ['cash'], bkashNumber: '' });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(() => {
@@ -71,8 +72,8 @@ export default function GoogleCallbackPage() {
       const res = await cloudApi.googleLogin({
         credential: pending,
         shopName: form.shopName, phone: form.phone, address: form.address,
-        bkashNumber: form.bkashNumber, paymentMode: form.paymentMode,
-        bkashAutoPrint: form.paymentMode !== 'cash_only',
+        bkashNumber: form.bkashNumber, paymentModes: form.paymentModes,
+        bkashAutoPrint: form.paymentModes.includes('bkash_number'),
         referralCode: referralCode || undefined,
       });
       setOwnerToken(res.token);
@@ -113,17 +114,17 @@ export default function GoogleCallbackPage() {
                 <div><label className="label" htmlFor="address">ঠিকানা</label><input id="address" className={inputCls} value={form.address} onChange={(e) => set('address', e.target.value)} placeholder="বাজার, জেলা" /></div>
               </div>
               <div>
-                <span className="label">পেমেন্ট মোড</span>
+                <span className="label">পেমেন্ট মোড (একাধিক বাছতে পারেন)</span>
                 <div className="grid grid-cols-3 gap-2">
-                  {[['cash_only', 'শুধু ক্যাশ'], ['bkash_number', 'বিকাশ নম্বর'], ['bkash_pg', 'বিকাশ মার্চেন্ট']].map(([v, label]) => (
-                    <button key={v} type="button" onClick={() => set('paymentMode', v)}
-                      className={`rounded-lg border-2 border-ink px-2 py-2 text-[12px] font-extrabold ${form.paymentMode === v ? 'bg-cmyk-y shadow-hard-sm' : 'bg-white'}`}>
+                  {[['cash', 'ক্যাশ'], ['bkash_number', 'বিকাশ নম্বর'], ['bkash_pg', 'বিকাশ মার্চেন্ট']].map(([v, label]) => (
+                    <button key={v} type="button" onClick={() => set('paymentModes', togglePaymentMode(form.paymentModes, v))}
+                      className={`rounded-lg border-2 border-ink px-2 py-2 text-[12px] font-extrabold ${form.paymentModes.includes(v) ? 'bg-cmyk-y shadow-hard-sm' : 'bg-white'}`}>
                       {label}
                     </button>
                   ))}
                 </div>
               </div>
-              {form.paymentMode === 'bkash_number' && (
+              {form.paymentModes.includes('bkash_number') && (
                 <div><label className="label" htmlFor="bkashNumber">দোকানের বিকাশ নম্বর</label><input id="bkashNumber" className={inputCls} value={form.bkashNumber} onChange={(e) => set('bkashNumber', e.target.value)} placeholder="01XXX-XXXXXX" /></div>
               )}
               {error && <p className="rounded-lg border-2 border-rose-300 bg-rose-50 p-3 text-sm font-bold text-rose-700">{error}</p>}
