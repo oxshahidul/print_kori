@@ -39,10 +39,12 @@ async function convertWithSoffice(buffer, ext) {
     const input = path.join(dir, `input.${ext}`);
     await fs.writeFile(input, buffer);
     // Unique profile dir per conversion avoids LibreOffice profile-lock clashes.
-    const profile = `file:///${path.join(dir, 'profile').replace(/\\/g, '/')}`;
+    // Note: the bootstrap flag is single-dash `-env:` (LibreOffice rejects `--env:`).
+    const profilePath = path.join(dir, 'profile').replace(/\\/g, '/');
+    const profile = process.platform === 'win32' ? `file:///${profilePath}` : `file://${profilePath}`;
     await execFileAsync(
       soffice,
-      ['--headless', '--norestore', `--env:UserInstallation=${profile}`, '--convert-to', 'pdf', '--outdir', dir, input],
+      ['--headless', '--norestore', `-env:UserInstallation=${profile}`, '--convert-to', 'pdf', '--outdir', dir, input],
       { timeout: TIMEOUT_MS, windowsHide: true },
     );
     const pdf = await fs.readFile(path.join(dir, `input.pdf`));
